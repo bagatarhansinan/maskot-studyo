@@ -58,7 +58,7 @@ def _yuzde_degeri(deger):
             return min(100.0, float(sum(sayilar[_esleme_metni(s)] for s in sozler)))
         return 0.0
 
-NPX = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "nodejs", "npx.cmd")
+NPX = shutil.which("npx.cmd") or os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "nodejs", "npx.cmd")
 HF_SURUM = "hyperframes@0.9.102"
 SON_PAY = 0.8  # son sahne bitince kısa bekleme (sn)
 

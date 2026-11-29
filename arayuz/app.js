@@ -763,7 +763,10 @@ $("#rehber-ileri").addEventListener("click", () => {
   if (!D.sahneler.length) ornekKurgu();
   if (!D.bilgi.sesler.some((s) => s.etiket === D.ses))
     D.ses = (D.bilgi.sesler.find((s) => s.ad.startsWith("Sıcak, derin erkek")) || D.bilgi.sesler[0])?.etiket;
-  if (D.muzik.tur === "hazir" && !D.bilgi.muzikler.some((m) => m.ad === D.muzik.ad)) D.muzik = { tur: "hazir", ad: D.bilgi.muzikler[0].ad };
+  if (D.muzik.tur === "hazir" && !D.bilgi.muzikler.some((m) => m.ad === D.muzik.ad)) {
+    const ornek = D.bilgi.muzikler.find((m) => m.ornek);
+    D.muzik = ornek ? { tur: "hazir", ad: ornek.ad } : { tur: "yok" };
+  }
   if (!D.bilgi.temalar.some((x) => x.ad === D.tema)) D.tema = "krem";
   D.secili = Math.min(D.secili, D.sahneler.length - 1);
   $("#konu").value = D.konu || "";

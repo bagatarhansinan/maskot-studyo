@@ -14,11 +14,20 @@
 
 Gemini bağlantısı isteğe bağlıdır ve açıldığında konu Gemini’ye iletilir. Seslendirme ve video çıktısı yerel olarak üretilir. Blender’dan dışa aktardığın bir MP4’ü sahne klibi olarak kullanabilirsin. Panel, `.blend` dosyalarını doğrudan render etmez.
 
-## Windows'ta çalıştır
+## Windows’ta kolay kurulum
 
-Windows, Python 3.13, Node.js ve bir NVIDIA CUDA ortamı gerekir. Proje Windows 11 ve RTX 4060 Laptop 8 GB ile denendi. Model indirmeleri disk alanı gerektirir. Sinematik klip üretmeden, hazır MP4’lerle de çalışabilirsin.
+1. GitHub’da **Code → Download ZIP** seçeneğini kullan ve ZIP’in tamamını bir klasöre çıkar.
+2. **`Kurulum.bat`** dosyasına çift tıkla. Eksikse Python 3.13 ve Node.js kurulur. Ardından Python paketleri, seslendirme ve altyazı modelleri indirilir. Kurulum tamamlanınca panel tarayıcıda açılır.
+3. Sonraki açılışlarda **`Panel.bat`** dosyasını kullan. Panelin adresi [127.0.0.1:7860](http://127.0.0.1:7860/).
 
-PowerShell’i bu klasörde aç ve ortamı oluştur:
+İlk deneme için **Maskotlu anlatım → Kurgu → Örnek kurguyu yükle** yolunu izle. Gemini hesabı veya anahtarı gerekmeden örneği düzenleyip üretebilirsin.
+
+Windows 11 ve RTX 4060 Laptop 8 GB ile denendi. Güncel NVIDIA sürücüsü, internet bağlantısı ve ilk kurulum için yaklaşık **20 GB boş alan** önerilir. Python veya Node.js eksikse kurulum [WinGet](https://learn.microsoft.com/windows/package-manager/winget/) kullanır. Blender, FLUX, Wan ve ACE-Step temel kurulum için isteğe bağlıdır.
+
+<details>
+<summary>Elle kurulum ve sorun giderme</summary>
+
+Python 3.13 ve Node.js kuruluysa PowerShell’i proje klasöründe aç:
 
 ```powershell
 py -3.13 -m venv tts\.venv
@@ -33,7 +42,9 @@ py -3.13 -m venv tts\.venv
 .\tts\.venv\Scripts\hf.exe download deepdml/faster-whisper-large-v3-turbo-ct2
 ```
 
-Ardından `Panel.bat` dosyasını aç ve [yerel panele](http://127.0.0.1:7860/) git. İlk denemede **Maskotlu anlatım → Örnek kurguyu yükle** yolunu seç. **Ses ve görünüm** adımında müziksiz üretim seçeneğini kullanabilirsin.
+Ardından `Panel.bat` dosyasını aç. Kurulumu değiştirmeden temel bileşenleri denetlemek için PowerShell’de `.\Kurulum.bat -Kontrol` çalıştır.
+
+</details>
 
 ### İsteğe bağlı motorlar
 
@@ -53,4 +64,4 @@ node --check arayuz/app.js
 - `panel.py` gelişmiş Gradio araçlarını `/uzman/` altında sunar.
 - `uretim/` senaryo, seslendirme, klip, montaj ve kalite kontrolünü yürütür.
 
-Bu depo Windows için kaynak kodu içerir. Tek dosyalık bir kurulum paketi ve model ağırlıkları depoya dahil değildir. Kullanılan üçüncü taraf modellerin koşulları kendi model kartlarında yer alır.
+Bu depo Windows için kaynak kodu ve kurulum betiklerini içerir. Model ağırlıkları kurulum sırasında indirilir. Kullanılan üçüncü taraf modellerin koşulları kendi model kartlarında yer alır.
