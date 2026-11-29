@@ -1,0 +1,16 @@
+{
+  "ses": "tts/sesler/01_sicak_derin_erkek.wav",
+  "muzik_tarifi": "light playful lo-fi beat, soft plucked synths, upbeat tech explainer background, no vocals",
+  "sahneler": [
+    {"metin": "Bu videoyu hazırlamak için tek kuruş ödemedim.", "poz": "saskin",
+     "kart": {"tur": "baslik", "yazi": "Bu video *0 TL*"}},
+    {"metin": "Sadece konuyu yazıyorum, gerisini bilgisayarımdaki yapay zeka hallediyor.", "poz": "laptop",
+     "kart": {"tur": "komut", "yazi": "konudan video yap"}},
+    {"metin": "Hem de sıradan bir oyun bilgisayarında, sekiz gigabaytlık bir ekran kartıyla.", "poz": "anlatiyor",
+     "kart": {"tur": "sayi", "ust": "8 GB", "alt": "ekran kartı", "rozet": "RTX 4060"}},
+    {"metin": "Sesi VoxCPM, görselleri FLUX, müziği ACE Step üretiyor. Kurguyu da HyperFrames yapıyor.", "poz": "dusunuyor",
+     "kart": {"tur": "liste", "baslik": "Neler var?", "maddeler": ["Ses: *VoxCPM2*", "Görsel: *FLUX.2*", "Müzik: *ACE-Step*", "Kurgu: *HyperFrames*"]}},
+    {"metin": "Hepsi açık kaynak ve ticari kullanıma uygun. Sence sıradaki videonun konusu ne olsun?", "poz": "kutluyor",
+     "kart": {"tur": "baslik", "yazi": "Hepsi *açık kaynak*"}}
+  ]
+}

@@ -1,0 +1,51 @@
+[
+  {
+    "dosya": "01_sicak_derin_erkek.wav",
+    "aciklama": "Sıcak, derin erkek — belgesel anlatıcı",
+    "stil": "Sıcak, derin erkek, belgesel anlatıcı sesi, Türkçe",
+    "metin": "Binlerce arı, tek bir lider olmadan yeni evini seçiyor. Kaşif arılar iki kilometreye kadar uçup dönüyor. Peki sence bu gerçek bir demokrasi mi?",
+    "temizlik_db": 52
+  },
+  {
+    "dosya": "02_genc_enerjik_erkek.wav",
+    "aciklama": "Genç, enerjik erkek — sosyal medya",
+    "stil": "Genç, enerjik erkek, sosyal medya sesi, Türkçe",
+    "metin": "Binlerce arı, tek bir lider olmadan yeni evini seçiyor. Kaşif arılar iki kilometreye kadar uçup dönüyor. Peki sence bu gerçek bir demokrasi mi?",
+    "temizlik_db": 56
+  },
+  {
+    "dosya": "03_bilge_yasli_erkek.wav",
+    "aciklama": "Olgun, bilge yaşlı erkek",
+    "stil": "Olgun, bilge yaşlı erkek sesi, Türkçe",
+    "metin": "Binlerce arı, tek bir lider olmadan yeni evini seçiyor. Kaşif arılar iki kilometreye kadar uçup dönüyor. Peki sence bu gerçek bir demokrasi mi?",
+    "temizlik_db": 55
+  },
+  {
+    "dosya": "04_sicak_kadin.wav",
+    "aciklama": "Sıcak, sakin kadın anlatıcı",
+    "stil": "Sıcak, sakin kadın anlatıcı sesi, Türkçe",
+    "metin": "Binlerce arı, tek bir lider olmadan yeni evini seçiyor. Kaşif arılar iki kilometreye kadar uçup dönüyor. Peki sence bu gerçek bir demokrasi mi?",
+    "temizlik_db": 49
+  },
+  {
+    "dosya": "07_haber_spikeri_kadin.wav",
+    "aciklama": "Ciddi haber spikeri — kadın",
+    "stil": "Ciddi haber spikeri, kadın sesi, Türkçe",
+    "metin": "Binlerce arı, tek bir lider olmadan yeni evini seçiyor. Kaşif arılar iki kilometreye kadar uçup dönüyor. Peki sence bu gerçek bir demokrasi mi?",
+    "temizlik_db": 47
+  },
+  {
+    "dosya": "08_samimi_erkek.wav",
+    "aciklama": "Samimi, sohbet eden genç erkek",
+    "stil": "Samimi, sohbet eden genç erkek sesi, Türkçe",
+    "metin": "Binlerce arı, tek bir lider olmadan yeni evini seçiyor. Kaşif arılar iki kilometreye kadar uçup dönüyor. Peki sence bu gerçek bir demokrasi mi?",
+    "temizlik_db": 51
+  },
+  {
+    "dosya": "10_masal_kadin.wav",
+    "aciklama": "Yumuşak, masal anlatan erkek",
+    "stil": "Yumuşak, masal anlatan kadın sesi, Türkçe",
+    "metin": "Binlerce arı, tek bir lider olmadan yeni evini seçiyor. Kaşif arılar iki kilometreye kadar uçup dönüyor. Peki sence bu gerçek bir demokrasi mi?",
+    "temizlik_db": 47
+  }
+]

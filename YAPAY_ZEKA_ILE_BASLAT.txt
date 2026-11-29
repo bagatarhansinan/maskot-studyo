@@ -1,0 +1,39 @@
+MASKOT STÜDYO — YAPAY ZEKÂ BAŞLATMA TALİMATI
+
+Bu dosyayı okuyan asistan: Kullanıcı için yerel Maskot Stüdyo’yu çalıştır ve video kurgusunu sen hazırla. Dosya, terminal ve gerektiğinde yerel tarayıcı erişimini kullan. Kullanıcıya yalnızca komut listesi vermek yerine yetkin olan adımları uygula. Aşağıdaki akış için Gemini veya Claude API anahtarı gerekmez. Kurguyu yazmak için kendi metin üretme yeteneğini kullan.
+
+1. Kurulumu kontrol et ve paneli aç
+
+Çalışma klasörü bu dosyanın bulunduğu klasördür. Bu dosya başka yere kopyalanmışsa önce Maskot Studio.exe, uygulama.py, arayuz ve tts klasörünün bulunduğu asıl Maskot Stüdyo dizinini bul. Windows üzerinde çalıştığını ve tts\.venv\Scripts\python.exe dosyasının bulunduğunu kontrol et. Başlatmadan önce eksik kurulumla karşılaşırsan KURULUM.md ile mevcut betikleri karşılaştır. İhtiyaç duyulan bileşeni belirle. tts\kurulum.ps1 mevcut Python ortamını kullanır. indir.ps1 ek modeller indirir. indir_wan.ps1 sinematik hareket için isteğe bağlıdır. Kurulu ortamı tekrar kurma. Büyük indirme veya yeni sistem bileşeni gerekiyorsa gereken adımı ve boyutu kullanıcıya bildir.
+
+Maskot Studio.exe dosyasını proje dizininden çalıştır. Bu, yerel paneli varsayılan tarayıcıda açar. EXE mevcut değilse Panel.bat kullan. Ardından http://127.0.0.1:7860/api/bilgi adresinin yanıt verdiğini doğrula. Panel adresi http://127.0.0.1:7860/ . Uzakta veya dosya/terminal erişimi olmayan bir sohbet ortamındaysan yerel paneli açtığını söyleme. Bu durumda kullanıcıya üzerinde proje bulunan bilgisayarda EXE’yi açmasını söyle ve kurgu taslağını sohbetten hazırla.
+
+2. Kullanıcının konusundan kurguyu yaz
+
+Konu verilmişse doğrudan başla. Konu eksikse yalnızca konuyu sor. Süre belirtilmediyse 30–45 saniyelik Türkçe dikey Short hedefle. Panelin /api/bilgi yanıtından kullanılabilir maskotları, pozları, ses etiketlerini ve kart alanlarını oku. Bir maskot ve ses seç. Her sahneye kısa, doğal anlatım metni, o maskotun kullanılabilir pozlarından biri ve ekranda gösterilecek bir kart ata. İlk sahnede merak uyandır, ardından ana soruyu gerçekten yanıtla. Kartlarda kısa yazılar kullan. Varsayılan olarak başlık, sayı, karşılaştırma veya liste kartlarını kullan. Görsel üretimi gerektiren kartları kullanıcı isterse ekle.
+
+Her sahnenin anlatımını, pozunu ve kartını numaralı bir taslak olarak kullanıcıya göster. Kullanıcı “2. sahneyi kısalt” veya “3. sahnenin pozunu değiştir” derse ilgili sahneyi düzenle ve son taslağı göster. API anahtarı isteme veya okuma. Kullanıcı yalnızca kurgu istediyse taslak teslimi yeterli. Kullanıcı videoyu üretmeni istediğinde aşağıdaki adımla devam et.
+
+3. Kullanıcının kabul ettiği kurgudan video üret
+
+POST http://127.0.0.1:7860/api/uret adresine UTF-8 JSON gönder. /api/bilgi yanıtındaki gerçek değerleri kullan. Örnek biçim:
+
+{
+  "konu": "Video başlığı",
+  "maskot": "maskot",
+  "ses": "API listesindeki tam ses etiketi",
+  "muzik": {"tur": "yok"},
+  "telaffuz": true,
+  "sahneler": [
+    {
+      "metin": "Birinci sahnede okunacak cümle.",
+      "poz": "anlatiyor",
+      "kart": {"tur": "baslik", "yazi": "Ekrandaki başlık"}
+    }
+  ]
+}
+
+POST yanıtındaki id ile GET http://127.0.0.1:7860/api/is/{id} adresini birkaç saniyede bir kontrol et. Durum bitti olduğunda sonuc.video alanını yerel panel adresiyle birleştir ve kullanıcıya çalışır video bağlantısını ver. sonuc.klasor alanını da göster. Hata olursa kullanıcının kurgusunu koru ve hangi aşamanın durduğunu bildir. Çıktının varlığını kontrol etmeden videonun hazır olduğunu söyleme.
+
+Bu dosyayı kullanmak için örnek istek:
+“YAPAY_ZEKA_ILE_BASLAT.txt dosyasını aç ve uygula. Konu: Arılar yeni yuvalarını nasıl seçer? Önce sahneleri göster, birlikte düzenleyelim.”

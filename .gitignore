@@ -1,0 +1,43 @@
+# Kimlik bilgileri ve yerel yapılandırma
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+/.claude/
+
+# Python, Node ve model ortamları
+__pycache__/
+*.py[cod]
+.venv/
+.cache/
+node_modules/
+*.safetensors
+*.ckpt
+*.onnx
+*.pt
+*.pth
+/music_gen/
+
+# Üretilen videolar ve kişisel medya
+/cikti/
+/tts/arsiv/
+/tts/sesler_ozel/
+/tts/karsilastirma/
+/tts/deneme.wav
+/tts/karsilastir.py
+/tts/stiller.html
+/secim_sayfasi/
+/animasyon/deneme/
+/animasyon/onizleme_test/
+/animasyon/kuru/
+/animasyon/ornekler/*.wav
+/maskot/.*/
+/maskot/taslak_*.png
+/maskot/*_onizleme.jpg
+/maskot/yeni_maskotlar.jpg
+
+# Yerel derlemeler ve arşiv belgeleri
+*.exe
+/KURULUM.md
+/eski_KURULUM.md

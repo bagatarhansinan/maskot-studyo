@@ -1,0 +1,44 @@
+[
+  {
+    "dosya": "01_sicak_derin_erkek.wav",
+    "aciklama": "Sıcak, derin erkek — belgesel anlatıcı",
+    "stil": "Warm, deep adult male narrator voice, calm documentary pace",
+    "metin": "Binlerce arı, tek bir lider olmadan yeni evini seçiyor. Kaşif arılar iki kilometreye kadar uçup dönüyor. Peki sence bu gerçek bir demokrasi mi?",
+    "temizlik_db": 59
+  },
+  {
+    "dosya": "02_genc_enerjik_erkek.wav",
+    "aciklama": "Genç, enerjik erkek — sosyal medya",
+    "stil": "Young energetic male voice, upbeat and fast, social media style",
+    "metin": "Binlerce arı, tek bir lider olmadan yeni evini seçiyor. Kaşif arılar iki kilometreye kadar uçup dönüyor. Peki sence bu gerçek bir demokrasi mi?",
+    "temizlik_db": 48
+  },
+  {
+    "dosya": "04_sicak_kadin.wav",
+    "aciklama": "Sıcak, sakin kadın anlatıcı",
+    "stil": "Warm calm adult female narrator, soft and clear documentary voice",
+    "metin": "Binlerce arı, tek bir lider olmadan yeni evini seçiyor. Kaşif arılar iki kilometreye kadar uçup dönüyor. Peki sence bu gerçek bir demokrasi mi?",
+    "temizlik_db": 69
+  },
+  {
+    "dosya": "05_genc_enerjik_kadin.wav",
+    "aciklama": "Genç, enerjik kadın",
+    "stil": "Young cheerful female voice, lively and bright, social media style",
+    "metin": "Binlerce arı, tek bir lider olmadan yeni evini seçiyor. Kaşif arılar iki kilometreye kadar uçup dönüyor. Peki sence bu gerçek bir demokrasi mi?",
+    "temizlik_db": 54
+  },
+  {
+    "dosya": "07_haber_spikeri_kadin.wav",
+    "aciklama": "Ciddi haber spikeri — kadın",
+    "stil": "Professional female news anchor, serious, crisp and confident",
+    "metin": "Binlerce arı, tek bir lider olmadan yeni evini seçiyor. Kaşif arılar iki kilometreye kadar uçup dönüyor. Peki sence bu gerçek bir demokrasi mi?",
+    "temizlik_db": 51
+  },
+  {
+    "dosya": "10_masal_kadin.wav",
+    "aciklama": "Yumuşak, masal anlatan kadın",
+    "stil": "Soft gentle female storyteller, bedtime story, slow and soothing",
+    "metin": "Binlerce arı, tek bir lider olmadan yeni evini seçiyor. Kaşif arılar iki kilometreye kadar uçup dönüyor. Peki sence bu gerçek bir demokrasi mi?",
+    "temizlik_db": 56
+  }
+]
