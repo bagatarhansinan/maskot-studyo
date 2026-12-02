@@ -53,6 +53,7 @@ from uretim.ek_motor import (
     BLENDER_SECENEKLERI,
     GORSEL_MOTOR_BILGI,
     MOTOR_BILGI,
+    WAN_TURBO_HIZ_KATI,
     gereksinim_kontrol,
     gorsel_motor_durumlari,
     longcat_gorsel_uret,
@@ -385,6 +386,7 @@ def senaryo_dogrula(g):
         "mod": mod,
         "varsayilan_motor": varsayilan_motor,
         "hiz_modu": "hizli" if g.get("hiz_modu") == "hizli" else "dengeli",
+        "wan_turbo": bool(g.get("wan_turbo")),
         "maskot": maskot,
         "sahneler": sahneler,
         "tema": gorunum.get("tema") if gorunum.get("tema") in TEMALAR else "krem",
@@ -466,6 +468,7 @@ def uretim_plani_olustur(senaryo, islem_turu="yeni", proje_klasor=None, yeniden_
     varsayilan_motor = senaryo.get("varsayilan_motor", "wan")
     en_boy = senaryo.get("en_boy", "9:16")
     hiz_modu = senaryo.get("hiz_modu", "dengeli")
+    wan_turbo = bool(senaryo.get("wan_turbo") and durumlar.get("wan", {}).get("turbo_hazir"))
     sessiz_mod = (not senaryo.get("ses")) or (senaryo.get("ses") == "yok")
     ses_kaynak = "yok" if sessiz_mod else (os.path.join(KOK, senaryo["ses"]) if not os.path.isabs(senaryo["ses"]) else senaryo["ses"])
     varlik = os.path.join(etkin_klasor, "assets") if etkin_klasor else ""
@@ -532,8 +535,12 @@ def uretim_plani_olustur(senaryo, islem_turu="yeni", proje_klasor=None, yeniden_
         if motor and durumlar[motor].get("ilk_indirme_gerekli"):
             ilk_indirme_var = True
         if motor and not karar["tekrar_kullan"]:
-            if gecmis.get(motor):
-                olculmus_toplam += sum(gecmis[motor]) / len(gecmis[motor])
+            anahtar = "wan_turbo" if motor == "wan" and wan_turbo else motor
+            if gecmis.get(anahtar):
+                olculmus_toplam += sum(gecmis[anahtar]) / len(gecmis[anahtar])
+            elif anahtar == "wan_turbo" and gecmis.get("wan"):
+                # Turbo henüz ölçülmediyse normal Wan ölçümünden, ölçülen hız katıyla
+                olculmus_toplam += sum(gecmis["wan"]) / len(gecmis["wan"]) / WAN_TURBO_HIZ_KATI
             else:
                 tum_olculmus = False
 

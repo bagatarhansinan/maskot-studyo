@@ -47,6 +47,9 @@ _LISANS = {
     },
 }
 
+# Turbo (FastWan, 3 adım) sahne başına toplam süre katı; 704x1280 · 49 kare ölçümü (docs/gelistirme_raporlari/6_fastwan.md)
+WAN_TURBO_HIZ_KATI = 3.5  # çizim 325→39-45 sn, kod çözme (~70 sn) aynı: sahne 395→~110 sn
+
 MOTOR_BILGI = {
     "wan": {
         "ad": "Wan 2.2",
@@ -555,6 +558,10 @@ def motor_durumlari(hf_hub=None):
         "models--Wan-AI--Wan2.2-TI2V-5B-Diffusers/snapshots/*/transformer/diffusion_pytorch_model-00005-of-00005.safetensors",
         hf_hub=hf_hub,
     )
+    turbo_ok = _hf_dosya_var(
+        "models--FastVideo--FastWan2.2-TI2V-5B-FullAttn-Diffusers/snapshots/*/transformer/diffusion_pytorch_model.safetensors",
+        hf_hub=hf_hub,
+    )
     vox_ok = _hf_dosya_var("models--openbmb--VoxCPM2/snapshots/*/model.safetensors", hf_hub=hf_hub)
     whisper_ok = _hf_dosya_var("models--deepdml--faster-whisper-large-v3-turbo-ct2/snapshots/*/model.bin", hf_hub=hf_hub)
 
@@ -585,6 +592,8 @@ def motor_durumlari(hf_hub=None):
             "eksikler": wan_eksik,
             "eksik_modeller": wan_eksik,
             "yapilacak": "" if not wan_eksik else "indir_wan.ps1 / indir.ps1 ile eksik modelleri indir.",
+            "turbo_hazir": bool(turbo_ok and wan_ok),  # FastWan dönüştürücüsü; VAE/metin kodlayıcı Wan'dan
+            "turbo_kat": WAN_TURBO_HIZ_KATI,
         },
         "ltx": ltx_bilgi,
         "framepack": fp_bilgi,

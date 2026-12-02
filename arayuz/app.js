@@ -22,6 +22,7 @@ const YARDIM = {
   altyazi: ["Altyazı", "Konuşulan kelimeler 3'erli gruplarla vurgulanır."],
   "maskot-yer": ["Maskot yeri", "Ortada büyük, sağda ya da solda küçük. Maskot + video türünde maskot her seçimde telefon uygulamasının düğmelerine ve alttaki açıklama yazısına değmeyecek yükseklikte durur; konuşurken kelimelerle birlikte hafifçe zıplar."],
   telaffuz: ["Telaffuz kontrolü", "Açıksa her sahne okunduktan sonra Whisper ile kontrol edilir; yanlış okunan sahne yeniden seslendirilir, şüpheli sözcükler bildirilir. Kontrol, ekran kartı sıradaki sahneyi okurken işlemcide yapılır, bu yüzden üretimi pek yavaşlatmaz."],
+  "wan-turbo": ["Turbo nedir?", "Turbo, Wan 2.2'nin hızlandırılmış sürümüyle (FastWan, Apache-2.0, ticari kullanım serbest) her sahneyi 12-16 yerine 3 adımda çizer. Dengeli (720p) modda sahne başına süre ≈3,5 kat, Hızlı (480p) modda ≈1,5 kat kısalır (ilk kare çizimi ve videonun kod çözme süresi değişmez). Bedeli: renkler ve ışık biraz daha sert/kontrastlı olur, nesne ilk karedeki hâlinden biraz farklı görünebilir ve 'kamera sabit' gibi talimatlara daha az uyar. Taslak ve hızlı deneme için idealdir; son sürümü Turbo kapalıyken üret. Kutuyu değiştirince sahneler yeniden üretilir."],
   "video-motor": ["Hangi motoru seçmeliyim?", "Emin değilsen Wan 2.2'yi seç: lisansı ticari kullanıma serbest (Apache-2.0) ve kalitesi yüksek. Her sahne önce tek bir resim (ilk kare) olarak çizilir, sonra motor bu resmi birkaç saniyelik harekete çevirir. Süre ekran kartına bağlıdır; 8 GB kartta sahne başına birkaç dakika sürer (Hızlı ~3 dk, Dengeli ~8 dk). Hızlı mod taslak içindir; son sürümü Dengeli ile üret. ⚠ işaretli motorların lisansı ticari kullanımda kısıtlıdır. Ekran kartı belleği yetmezse uygulama otomatik olarak daha hafif ayarla tekrar dener."],
   blender: ["Blender 3B Stüdyo", "Robot kediyi ya da kendi maskotunu ücretsiz Blender programıyla 3B sahnede çizer. Önce bir hazır sahne seç, 'Hızlı 3B Kare Önizle' ile birkaç saniyede bak; beğenmezsen Türkçe yaz (ör. 'ışığı ısıt, zıplasın') ve tekrar önizle. Beğenince klibi üret ya da 'Sahnelere uygula' ile videoda kullan. Konuşma hareketinde robot kedinin ağzı anlatımın sesine göre açılıp kapanır."],
   "blender-hazir": ["Hazır sahneler", "Tek tıkla ışık, arka plan, dekor ve kamerayı birlikte ayarlar. 'Video üstü' seçeneği arka planı şeffaf yapar: karakter başka bir videonun ya da temanın üstünde durur."],
@@ -76,6 +77,7 @@ const D = {
   sonProjeKlasor: null,
   islemTuru: "yeni",
   hizModu: "dengeli",
+  wanTurbo: null, // null: kullanıcı seçmedi → varsayılan (turboVarsayilan)
   sonPlan: null,
   blenderAyar: {
     karakter_turu: "maskot_sahne",
@@ -252,6 +254,11 @@ function cizMotorlar() {
       ${m.eksikler?.length ? `<small class="motor-eksik">Eksik: ${esc(m.eksikler.join(", "))}</small>` : ""}
     </button>`;
   };
+  const turboAlan = $("#wan-turbo-alan");
+  const wan = durumlar.wan || {};
+  turboAlan.hidden = !wan.turbo_hazir; // FastWan ağırlığı yoksa seçenek görünmez, üretim normal Wan'la yapılır
+  $("#wan-turbo").checked = turboAcik();
+  $("#wan-turbo-yazi").textContent = `Turbo (≈${String(wan.turbo_kat || 3.5).replace(".", ",")} kat hızlı)`;
   kap.innerHTML =
     `<div class="motor-bolum-bas">Yerel Motorlar (Ücretsiz · Bilgisayarında çalışır)</div>` +
     yerel.map(kartHtml).join("") +
@@ -311,6 +318,13 @@ $("#uretim-turleri").addEventListener("click", (e) => {
   D.sahneler.forEach((s) => { if (!s.motorOzel && !s.klip) s.motor = D.varsayilanMotor; });
   modCiz(); kaydet();
 });
+
+const TURBO_VARSAYILAN = false;
+function turboAcik() {
+  if (!D.bilgi?.motor_durumlari?.wan?.turbo_hazir) return false;
+  return D.wanTurbo === null || D.wanTurbo === undefined ? TURBO_VARSAYILAN : !!D.wanTurbo;
+}
+$("#wan-turbo").addEventListener("change", (e) => { D.wanTurbo = e.target.checked; kaydet(); cizOzet(); });
 
 $("#motor-durum-liste").addEventListener("click", (e) => {
   const k = e.target.closest("[data-varsayilan-motor]");
@@ -1119,6 +1133,7 @@ function senaryo() {
     mod: D.mod === "serbest" ? "maskot" : D.mod,
     varsayilan_motor: D.varsayilanMotor,
     hiz_modu: D.hizModu || "dengeli",
+    wan_turbo: turboAcik(),
     maskot: D.maskot,
     konu: D.konu,
     sahneler: D.sahneler.map((s) => ({ ...s, motor: etkinMotor(s) })),
@@ -2053,6 +2068,7 @@ $("#rehber-ileri").addEventListener("click", () => { if (rehberSira === REHBER.l
         D.mod = ["maskot", "video", "karma"].includes(s.mod) ? s.mod : "maskot";
         D.varsayilanMotor = s.varsayilan_motor || "wan";
         D.hizModu = s.hiz_modu || "dengeli";
+        D.wanTurbo = typeof s.wan_turbo === "boolean" ? s.wan_turbo : null;
         if (s.maskot && D.bilgi.maskotlar.some((m) => m.klasor === s.maskot)) D.maskot = s.maskot;
         D.tema = s.tema || "krem";
         D.enBoy = s.en_boy || "9:16";

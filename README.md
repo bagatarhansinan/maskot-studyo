@@ -36,6 +36,7 @@ Kural: yalnız MIT / Apache-2.0 lisanslı modeller ticari kullanıma serbest say
 | Model | Lisans | Ticari kullanım |
 |---|---|---|
 | Wan 2.2 TI2V-5B (video) | [Apache-2.0](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B-Diffusers) | Serbest |
+| FastWan2.2-TI2V-5B (Wan Turbo, isteğe bağlı) | [Apache-2.0](https://huggingface.co/FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers) | Serbest |
 | FLUX.2 klein 4B (ilk kare) | [Apache-2.0](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) | Serbest |
 | LongCat-Image-Dev (ilk kare) | [Apache-2.0](https://huggingface.co/meituan-longcat/LongCat-Image-Dev) | Serbest |
 | LTX-Video 2B 0.9.6 distilled | [LTX-Video Open Weights License](https://huggingface.co/Lightricks/LTX-Video/blob/main/LTX-Video-Open-Weights-License-0.X.txt) (kod Apache-2.0) | ⚠ Kısıtlı: yıllık geliri ≥10 milyon $ olanlar ücretli lisans almalı, kullanım yasakları var |
@@ -77,6 +78,7 @@ Kurulumu değiştirmeden denetlemek için PowerShell’de `.\Kurulum.bat -Kontro
 - **Gemini / Claude senaryo asistanı:** `.env.example` dosyasını `.env` olarak kopyala, `GEMINI_API_KEY` veya `ANTHROPIC_API_KEY` gir ve paneli yeniden başlat.
 - **FLUX.2 klein 4B (görsel ve yeni maskot):** `.\tts\.venv\Scripts\hf.exe download black-forest-labs/FLUX.2-klein-4B --exclude flux-2-klein-4b.safetensors`
 - **Wan 2.2:** `.\indir_wan.ps1`
+- **Wan Turbo (isteğe bağlı, ~10 GB):** `.\tts\.venv\Scripts\hf.exe download FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers` — inince Video motoru kutusunda "Turbo" seçeneği görünür
 - **LTX-Video 2B:** `LTX-Kurulum.bat`
 - **Fon müziği (ACE-Step 1.5):** Kendi ses dosyanı yükleyebilir veya ACE-Step 1.5 ortamını `music_gen/ACE-Step-1.5/.venv` altına kurabilirsin.
 

@@ -33,6 +33,43 @@ NEGATIF = ("色调艳丽，过曝，静态，细节模糊不清，字幕，风�
            "静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走, "
            "blurry, distorted, deformed hands, extra hands, watermark, text, subtitles")
 METIN_UZUNLUK = 512  # Wan'ın eğitimdeki metin uzunluğu (pipeline varsayılanı)
+# Turbo: FastWan2.2-TI2V-5B (Apache-2.0, DMD ile damıtılmış dönüştürücü); VAE, metin kodlayıcı Wan'dan
+TURBO_MODEL = "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers"
+TURBO_ADIMLAR = (1000, 757, 522)  # model kartındaki --dmd-denoising-steps
+
+
+def turbo_var():
+    """FastWan dönüştürücüsü yerel önbellekte mi (indirme yapmaz)."""
+    from huggingface_hub import try_to_load_from_cache
+    return isinstance(try_to_load_from_cache(TURBO_MODEL, "transformer/diffusion_pytorch_model.safetensors"), str)
+
+
+class DmdZamanlayici:
+    """FastWan DMD örnekleyicisi (FastVideo DmdDenoisingStage ile aynı): her adımda temiz kare tahmini
+    x0 = x_t - sigma*v; son adım değilse taze gürültüyle bir sonraki sigma'ya yeniden gürültülenir. sigma = t/1000."""
+    order = 1
+
+    def __init__(self, adimlar=TURBO_ADIMLAR):
+        from types import SimpleNamespace
+        self.adimlar = tuple(adimlar)
+        self.config = SimpleNamespace(num_train_timesteps=1000)
+        self.generator = None
+        self.timesteps = None
+
+    def set_timesteps(self, num_inference_steps=None, device=None, **_):
+        import torch
+        self.timesteps = torch.tensor(self.adimlar, dtype=torch.float32, device=device)
+
+    def step(self, model_output, timestep, sample, return_dict=False, **_):
+        import torch
+        from diffusers.utils.torch_utils import randn_tensor
+        i = int((self.timesteps - float(timestep)).abs().argmin())
+        x0 = sample.float() - (float(timestep) / 1000.0) * model_output.float()
+        if i + 1 < len(self.timesteps):
+            s = float(self.timesteps[i + 1]) / 1000.0
+            gurultu = randn_tensor(x0.shape, generator=self.generator, device=x0.device, dtype=torch.float32)
+            x0 = (1.0 - s) * x0 + s * gurultu
+        return (x0.to(sample.dtype),)
 
 
 def kare_gecerli_mi(kare):
@@ -88,17 +125,25 @@ def istemleri_hazirla(istemler):
     return True
 
 
-def pipe_yukle(offload="group"):
-    """Wan transformer + VAE'yi fp8 depolama ve offload ile yükler (metin kodlayıcı yüklenmez)."""
+def pipe_yukle(offload="group", turbo=False):
+    """Wan transformer + VAE'yi fp8 depolama ve offload ile yükler (metin kodlayıcı yüklenmez).
+    turbo=True: dönüştürücü FastWan'dan, zamanlayıcı DMD; diğer her şey Wan'dan."""
     import torch
     from diffusers import WanImageToVideoPipeline
 
-    print("Wan: model yükleniyor…", flush=True)
+    print(f"Wan: {'Turbo (FastWan) ' if turbo else ''}model yükleniyor…", flush=True)
     ortak = dict(text_encoder=None, tokenizer=None, image_encoder=None, image_processor=None, dtype=torch.bfloat16)
+    if turbo:
+        from diffusers import WanTransformer3DModel
+        ortak["transformer"] = WanTransformer3DModel.from_pretrained(
+            TURBO_MODEL, subfolder="transformer", torch_dtype=torch.bfloat16, local_files_only=True)
     try:
         pipe = WanImageToVideoPipeline.from_pretrained(MODEL, local_files_only=True, **ortak)
     except Exception:
         pipe = WanImageToVideoPipeline.from_pretrained(MODEL, **ortak)
+    pipe.turbo = turbo
+    if turbo:
+        pipe.scheduler = DmdZamanlayici()
 
     pipe.transformer.enable_layerwise_casting(storage_dtype=torch.float8_e4m3fn, compute_dtype=torch.bfloat16)
     vram_gb = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3 if torch.cuda.is_available() else 0
@@ -125,14 +170,22 @@ def pipe_yukle(offload="group"):
 
 
 def video_uret(resim_yolu, istem, cikti_yolu, kare=49, adim=20, rehber=5.0, fps=24,
-               tohum=None, offload="group", genislik=None, yukseklik=None, pipe=None, etiket=""):
-    """Görselden Wan 2.2 TI2V-5B video klibi üretip MP4 olarak kaydeder."""
+               tohum=None, offload="group", genislik=None, yukseklik=None, pipe=None, etiket="", turbo=False):
+    """Görselden Wan 2.2 TI2V-5B video klibi üretip MP4 olarak kaydeder.
+    turbo=True: FastWan (3 adım, rehbersiz); ağırlık yoksa normal Wan'a düşer."""
     if not os.path.isfile(resim_yolu):
         raise FileNotFoundError(f"Kaynak görsel bulunamadı: {resim_yolu}")
     kare = int(kare)
     if not kare_gecerli_mi(kare):
         raise ValueError(f"Kare sayısı 4k+1 olmalı (ör. 33, 49, 81), verilen: {kare}")
     istem = (istem or "").strip() or "gentle cinematic camera motion, natural subtle movement"
+    if pipe is not None:
+        turbo = getattr(pipe, "turbo", False)
+    elif turbo and not turbo_var():
+        print("Wan: Turbo (FastWan) ağırlığı bulunamadı; normal Wan kullanılıyor.", flush=True)
+        turbo = False
+    if turbo:  # DMD damıtılmış model rehbersiz (CFG yok) ve sabit 3 adımla çalışır
+        adim, rehber = len(TURBO_ADIMLAR), 1.0
 
     import torch
     from PIL import Image, ImageOps
@@ -146,7 +199,7 @@ def video_uret(resim_yolu, istem, cikti_yolu, kare=49, adim=20, rehber=5.0, fps=
     npe = torch.load(gomme_yolu(NEGATIF), map_location="cuda", weights_only=True).to(dtype=torch.bfloat16)
     print(f"İstem kodlandı ({time.time() - t0:.0f} sn{'' if kodlandi else ', önbellekten'})", flush=True)
 
-    pipe = pipe or pipe_yukle(offload)
+    pipe = pipe or pipe_yukle(offload, turbo)
 
     resim = load_image(resim_yolu)
     if genislik and yukseklik:
@@ -160,6 +213,8 @@ def video_uret(resim_yolu, istem, cikti_yolu, kare=49, adim=20, rehber=5.0, fps=
     jenerator = None
     if tohum is not None and int(tohum) >= 0:
         jenerator = torch.Generator("cuda").manual_seed(int(tohum))
+    if turbo:
+        pipe.scheduler.generator = jenerator
 
     t_ornek = time.time()
     son_adim = [t_ornek]
@@ -180,6 +235,10 @@ def video_uret(resim_yolu, istem, cikti_yolu, kare=49, adim=20, rehber=5.0, fps=
         generator=jenerator,
         callback_on_step_end=_adim_sonu,
     ).frames[0]
+    if turbo:
+        # FastWan 1. kareden itibaren kendi (daha kontrastlı) üslubuna geçiyor; referans kareyi atmak
+        # klibin başındaki ani sıçramayı kaldırır (ölçüldü: 6_fastwan.md, tur 1)
+        kareler = kareler[1:]
     ornek_sn = round(son_adim[0] - t_ornek, 1)
     vae_sn = round(time.time() - son_adim[0], 1)
 
@@ -196,23 +255,25 @@ def video_uret(resim_yolu, istem, cikti_yolu, kare=49, adim=20, rehber=5.0, fps=
         "dosya": os.path.abspath(cikti_yolu),
         "genislik": gen,
         "yukseklik": yuk,
-        "kare": kare,
+        "kare": len(kareler),
         "fps": int(fps),
-        "sure_sn": round(kare / float(fps), 2),
+        "sure_sn": round(len(kareler) / float(fps), 2),
         "adim": int(adim),
+        "turbo": bool(turbo),
         "ornekleme_sn": ornek_sn,
         "vae_sn": vae_sn,
         "uretim_sn": sure,
         "tepe_vram_gb": tepe,
     }
-    print(f"Video hazır: {cikti_yolu} ({gen}x{yuk}, {kare} kare, {sure} sn, çizim {ornek_sn} sn)", flush=True)
+    print(f"Video hazır: {cikti_yolu} ({gen}x{yuk}, {len(kareler)} kare, {sure} sn, çizim {ornek_sn} sn)", flush=True)
     return sonuc
 
 
 def toplu_uret(isler):
     """Birden çok sahneyi tek model yüklemesiyle üretir; her iş video_uret argümanlarını taşır."""
     istemleri_hazirla([i["istem"] for i in isler])
-    pipe = pipe_yukle(isler[0].get("offload", "group"))
+    turbo = bool(isler[0].get("turbo")) and turbo_var()
+    pipe = pipe_yukle(isler[0].get("offload", "group"), turbo)
     return [video_uret(pipe=pipe, etiket=f"{n}/{len(isler)}. sahne · ", **i) for n, i in enumerate(isler, 1)]
 
 
@@ -228,7 +289,7 @@ def _argumanlari_oku(argv=None):
         return argparse.Namespace(
             kodla=False, resim=resim, istem=istem, cikti=cikti, kare=kare,
             adim=20, rehber=5.0, fps=24, tohum=-1, offload="group",
-            genislik=None, yukseklik=None,
+            genislik=None, yukseklik=None, turbo=False,
         )
     p = argparse.ArgumentParser(description="Wan 2.2 TI2V-5B görselden video üretici")
     p.add_argument("--resim", required=True)
@@ -242,6 +303,7 @@ def _argumanlari_oku(argv=None):
     p.add_argument("--offload", choices=("group", "model"), default="group")
     p.add_argument("--genislik", type=int, default=None)
     p.add_argument("--yukseklik", type=int, default=None)
+    p.add_argument("--turbo", action="store_true", help="FastWan 3 adım (yoksa normal Wan)")
     args = p.parse_args(argv)
     args.kodla = False
     return args
@@ -269,5 +331,6 @@ if __name__ == "__main__":
         offload=args.offload,
         genislik=args.genislik,
         yukseklik=args.yukseklik,
+        turbo=args.turbo,
     )
     sonuc_yaz(bilgi)

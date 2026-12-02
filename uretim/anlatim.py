@@ -599,7 +599,7 @@ def klip_parmak_izi_detay(sahne, sure, mod, varsayilan_motor="wan", *, en_boy="9
             for k in (
                 "fp_sure", "fp_adim", "fp_gs", "fp_tohum", "fp_teacache", "fp_koru_gb", "fp_crf",
                 "ltx_kare", "ltx_fps", "ltx_coz", "ltx_tohum",
-                "wan_kare", "wan_adim", "wan_rehber", "wan_fps", "wan_tohum", "wan_offload", "wan_coz",
+                "wan_kare", "wan_adim", "wan_rehber", "wan_fps", "wan_tohum", "wan_offload", "wan_coz", "wan_turbo",
                 "ik_adim", "ik_rehber", "ik_tohum", "ik_coz", "bulut_sure",
             )
             if k in sahne
@@ -734,6 +734,8 @@ def _wan_isi(sa, hiz_modu, resim, istem, kaynak, en_boy="9:16"):
         "tohum": int(sa.get("wan_tohum") if sa.get("wan_tohum") is not None else -1),
         "offload": "model" if sa.get("wan_offload") == "model" else "group",
     }
+    if sa.get("wan_turbo"):
+        is_["turbo"] = True
     # Dengeli: TI2V-5B'nin eğitildiği 720p (8 GB'ta ~14 sn/adım, ölçüldü); hızlı: 480p (~5,5 sn/adım)
     coz = str(sa.get("wan_coz") or (_WAN_720P.get(en_boy, "") if hiz_modu != "hizli" else ""))
     if "x" in coz:
@@ -749,6 +751,8 @@ def _wan_komutu(is_):
              "--fps", str(is_["fps"]), "--tohum", str(is_["tohum"]), "--offload", is_["offload"]]
     if "genislik" in is_:
         komut += ["--genislik", str(is_["genislik"]), "--yukseklik", str(is_["yukseklik"])]
+    if is_.get("turbo"):
+        komut.append("--turbo")
     return komut
 
 
@@ -821,12 +825,16 @@ def _toplu_on_hazirlik(sahneler, zamanlar, varlik, konu, calis, mod, varsayilan_
         is_dosya = os.path.join(varlik, "wan_isler.json")
         with open(is_dosya, "w", encoding="utf-8") as f:
             json.dump([is_ for _, is_ in wan_adaylar], f, ensure_ascii=False)
+        t_toplu = time.time()
         try:
             calis([TTS_PY, os.path.join(KOK, "uretim", "video.py"), "--toplu", is_dosya])
         except RuntimeError as hata:
             print(f"Toplu Wan üretimi tamamlanamadı, eksik sahneler tek tek denenecek: {str(hata)[-300:]}", flush=True)
         wan_hazir = {i for i, is_ in wan_adaylar
                      if os.path.isfile(is_["cikti_yolu"]) and os.path.getsize(is_["cikti_yolu"]) > 1024}
+        if wan_hazir:  # sahne döngüsündeki ölçüm toplu üretimde ~0 sn kalıp atlanıyordu; sahne başı ortalamayı kaydet
+            _durum_yaz("olcum", motor="wan_turbo" if wan_adaylar[0][1].get("turbo") else "wan",
+                       sure_sn=round((time.time() - t_toplu) / len(wan_hazir), 1))
     return set(sahne_no), wan_hazir
 
 
@@ -1076,7 +1084,9 @@ def sahne_kliplerini_hazirla(
                                 "(oyun, tarayıcı sekmeleri, başka üretim) kapatıp tekrar dene ya da kare sayısını azalt."
                             ) from hata2
                         raise
-            _durum_yaz("olcum", motor=motor, sure_sn=round(time.time() - t_klip, 1), sahne=i + 1)
+            # Turbo süresi ayrı tutulur; aksi hâlde plan tahmini iki farklı hızı karıştırır
+            olcum_motor = "wan_turbo" if motor == "wan" and sahne.get("wan_turbo") else motor
+            _durum_yaz("olcum", motor=olcum_motor, sure_sn=round(time.time() - t_klip, 1), sahne=i + 1)
         else:
             _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="mp4",
                        aciklama=f"{i+1}. sahne için yüklenmiş MP4 hazırlanıyor")
@@ -1311,6 +1321,8 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
         en_boy_sec = senaryo.get("en_boy") if senaryo.get("en_boy") in EN_BOY_ORANLARI else "9:16"
         for s in sahneler:
             s["_en_boy"] = en_boy_sec
+            if senaryo.get("wan_turbo"):  # yalnız açıkken yazılır: kapalı projelerin önbellek parmak izi değişmesin
+                s["wan_turbo"] = True
             if senaryo.get("maskot"):
                 s["_maskot"] = senaryo["maskot"]
             if not sessiz_mod:
