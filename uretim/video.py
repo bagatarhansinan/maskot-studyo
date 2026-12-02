@@ -103,6 +103,8 @@ def video_uret(resim_yolu, istem, cikti_yolu, kare=49, adim=20, rehber=5.0, fps=
     resim = load_image(resim_yolu)
     if genislik and yukseklik:
         gen, yuk = (int(genislik) // 32) * 32, (int(yukseklik) // 32) * 32
+    elif abs(resim.width - resim.height) <= 32:
+        gen, yuk = (640, 640)
     else:
         gen, yuk = (480, 832) if resim.height > resim.width else (832, 480)
     resim = ImageOps.fit(resim, (gen, yuk), method=Image.Resampling.LANCZOS)

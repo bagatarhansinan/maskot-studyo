@@ -30,7 +30,10 @@ def gorsel_uret(istem, cikti_yolu, genislik=768, yukseklik=1344, adim=4, rehber=
 
     import torch
     from diffusers import Flux2KleinPipeline
+    from uretim.donanim import donanim_tespit, torch_hiz_ac
 
+    torch_hiz_ac()
+    profil = donanim_tespit(tazele=True)
     gen = _yuvarla_16(genislik)
     yuk = _yuvarla_16(yukseklik)
     tohum = int(time.time()) if tohum is None or int(tohum) < 0 else int(tohum)
@@ -41,7 +44,13 @@ def gorsel_uret(istem, cikti_yolu, genislik=768, yukseklik=1344, adim=4, rehber=
     except Exception:
         pipe = Flux2KleinPipeline.from_pretrained(MODEL, dtype=torch.bfloat16)
 
-    pipe.enable_model_cpu_offload()  # 8 GB ekran kartına metin kodlayıcı ve model sırayla yüklenir
+    off = profil["flux"]["offload"]
+    if off == "yok":
+        pipe.to("cuda")
+    elif off == "sequential":
+        pipe.enable_sequential_cpu_offload()
+    else:
+        pipe.enable_model_cpu_offload()
     from PIL import Image
     ref = Image.open(referans).convert("RGB") if referans else None  # aynı karakteri korumak için
     resim = pipe(

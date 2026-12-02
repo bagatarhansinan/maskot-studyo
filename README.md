@@ -1,28 +1,40 @@
 # Maskot Stüdyo
 
-**Türkçe kısa videolar için yerel yapay zekâ stüdyosu.** Bir konu yaz, sahnelerini düzenle ve maskotlu, sinematik ya da karma bir dikey video üret. Seslendirme, altyazı ve montaj bilgisayarında çalışır. İstersen Gemini’den düzenlenebilir bir kurgu taslağı alabilir veya kendi metninle başlayabilirsin.
+**Türkçe YouTube Shorts ve dikey videolar için yerel yapay zekâ stüdyosu.** Bir konu ve hedef süre yaz, sahnelerini düzenle, sesini prova et ve 1080×1920 MP4 + SRT altyazı + hazır YouTube/Shorts başlık/açıklama paketi al. Seslendirme, altyazı hizalama ve montaj tamamen kendi Windows bilgisayarında çalışır.
 
 ![Maskot Stüdyo karma video örneği. Arıların görüntüsü üzerinde bir bilgi kartı, Türkçe altyazı ve şeffaf maskot görünüyor.](docs/karma-video.png)
 
-## Neler yapabilirsin?
+## İlk videomu nasıl oluştururum? (En kısa yol)
 
-- **Maskotlu anlatım:** Sahneye poz, animasyonlu kart, anlatıcı ve altyazı ekle.
-- **Sinematik video:** MP4 klibini yükle veya FLUX ve Wan ile sahne klibi üret.
-- **Karma video:** Sinematik klibin üzerinde şeffaf maskot, bilgi kartı ve altyazı kullan.
-- **Maskot atölyesi:** Yeni bir karakter tarif et, pozlarını üret, yarım kalan poz üretimine devam et.
-- **Dışa aktar:** 1080×1920 MP4 ve ayrı SRT altyazı indir. Önceki videoları panelden tekrar aç.
+1. Depoyu indir ve klasöre çıkar.
+2. **`Kurulum.bat`** dosyasına çift tıkla (Python 3.13, Node.js, VoxCPM2 seslendirme ve Faster-Whisper altyazı modellerini kurar).
+3. **`Panel.bat`** ile paneli aç: [http://127.0.0.1:7860/](http://127.0.0.1:7860/).
+4. **1. Üretim türü:** Ek model indirmeden hemen denemek için **Maskotlu anlatım** veya Blender kuruluysa **Blender ile üret (ana karakter)** seç.
+5. **2. Kurgu:** Konu yaz (veya **Örnek kurguyu yükle** tıkla), sahneleri gözden geçir.
+6. **3. Ses ve görünüm:** Anlatıcı sesi ve tema seç; istersen **Seçili sahneyi prova et** ile sesi ve altyazıyı üretim öncesi dinle.
+7. **4. Üret:** Sunucu planını gör ve **Videoyu üret** düğmesine bas. Çıktılar `cikti/` altında ayrı proje klasörüne kaydedilir.
 
-Gemini bağlantısı isteğe bağlıdır ve açıldığında konu Gemini’ye iletilir. Seslendirme ve video çıktısı yerel olarak üretilir. Blender’dan dışa aktardığın bir MP4’ü sahne klibi olarak kullanabilirsin. Panel, `.blend` dosyalarını doğrudan render etmez.
+> Gemini veya Claude API anahtarı **zorunlu değildir**; yalnızca konudan otomatik senaryo taslağı üretmek istersen isteğe bağlı kullanılır.
 
-## Windows’ta kolay kurulum
+## Üretim Yolları ve Gereksinimler
 
-1. GitHub’da **Code → Download ZIP** seçeneğini kullan ve ZIP’in tamamını bir klasöre çıkar.
-2. **`Kurulum.bat`** dosyasına çift tıkla. Eksikse Python 3.13 ve Node.js kurulur. Ardından Python paketleri, seslendirme ve altyazı modelleri indirilir. Kurulum tamamlanınca panel tarayıcıda açılır.
-3. Sonraki açılışlarda **`Panel.bat`** dosyasını kullan. Panelin adresi [127.0.0.1:7860](http://127.0.0.1:7860/).
+| Üretim yolu | Ne yapar? | Ek indirme / gereksinim | Bu cihazda (RTX 4060 8 GB, 16 GB RAM) durumu |
+|---|---|---|---|
+| **Maskotlu anlatım** | 2B maskot pozları, animasyonlu bilgi kartları, seslendirme ve kelime vurgulu altyazı | Yalnız temel kurulum (~20 GB disk) | Gerçek üretimle doğrulandı |
+| **Hazır 3B Blender maskotu** | Uygulamanın yerleşik 3B robot kedi stüdyosunu seçilen poz, hareket, ışık (`isik_yonu`, `isik_degisimi`, `neon_studyo`) ve kamerayla şeffaf WebM olarak render eder | Blender 4.2+ (`~1 GB` disk, FLUX/Wan gerekmez) | Blender 5.3 ile saf + karma + çok sahneli gerçek üretim doğrulandı |
+| **Kullanıcı MP4 klibi** | Kendi MP4 dosyanı (veya kendi özel `.blend` projenden Blender'da dışa aktardığın MP4'ü) sahneye arka plan olarak ekler | Ek model indirmez | Gerçek montaj ve önbellek doğrulandı |
+| **Wan 2.2** | İlk kareyi FLUX.2 veya LongCat ile çizer, Wan 2.2 TI2V-5B ile sinematik hareketlendirir | ~40 GB disk (`FLUX.2-klein-4B` + `indir_wan.ps1`), 8 GB VRAM | Hazırlık kontrolü, ayar paneli ve üretim hattı entegre |
+| **LTX-Video 2B** | İlk kareyi FLUX.2 veya LongCat ile çizer, LTX-Video 2B (8 adım) ile hızlı hareketlendirir | ~15 GB disk (`LTX-Kurulum.bat` + `FLUX.2-klein-4B`), 8 GB VRAM | Ayar paneli ve üretim hattı doğrulandı |
+| **FramePack I2V** | İlk kareyi HunyuanVideo tabanlı FramePack + FP8 + TeaCache ile 30 fps akıcı hareketlendirir | ~30 GB disk (`FramePack.bat`), 8 GB VRAM | Tam ayar paneli ve üretim hattı doğrulandı |
+| **Bulut Video API** | Seedance 2.0/2.5 (fal.ai / BytePlus), Kling AI, Google Veo 3.1, Hailuo 02 ile 1080p klip üretir | İlgili API anahtarı (Ayarlar'dan girilir), yerel VRAM gerekmez | Maliyet hesabı ve I2V/T2V hattı entegre |
+| **Prompt Atölyesi** | Tek Türkçe fikri LLM ile motora özel optimize edip doğrudan görsel (PNG) veya video (MP4) üretir | Seçili görsel/video motoru veya Bulut API | Canlı arayüz ve doğrulama hazır |
 
-İlk deneme için **Maskotlu anlatım → Kurgu → Örnek kurguyu yükle** yolunu izle. Gemini hesabı veya anahtarı gerekmeden örneği düzenleyip üretebilirsin.
+### Blender ayrımı (önemli)
 
-Windows 11 ve RTX 4060 Laptop 8 GB ile denendi. Güncel NVIDIA sürücüsü, internet bağlantısı ve ilk kurulum için yaklaşık **20 GB boş alan** önerilir. Python veya Node.js eksikse kurulum [WinGet](https://learn.microsoft.com/windows/package-manager/winget/) kullanır. Blender, FLUX, Wan ve ACE-Step temel kurulum için isteğe bağlıdır.
+- **Uygulamanın kendi Blender sahnesi:** Panelde **Blender ile üret** veya sahne motoru olarak **Blender (3B robot kedi)** seçtiğinde, uygulama hazır 3B robot kedi karakterini seçtiğin poz, hareket, ışık ve kamera açısıyla doğrudan render eder. Serbest metinden yeni 3B oda/dekor üretmez.
+- **Özel `.blend` dosyaları:** Panel keyfi `.blend` dosyalarını doğrudan açıp render etmez. Kendi `.blend` sahneni Blender içinden MP4 olarak dışa aktarıp kurgu adımında **hazır klip (MP4)** olarak yükleyebilirsin.
+
+## Kurulum Detayları
 
 <details>
 <summary>Elle kurulum ve sorun giderme</summary>
@@ -35,33 +47,33 @@ py -3.13 -m venv tts\.venv
 .\tts\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-İlk seslendirme ve altyazı için modelleri indir:
+Temel seslendirme ve altyazı modellerini indir:
 
 ```powershell
 .\tts\.venv\Scripts\hf.exe download openbmb/VoxCPM2
 .\tts\.venv\Scripts\hf.exe download deepdml/faster-whisper-large-v3-turbo-ct2
 ```
 
-Ardından `Panel.bat` dosyasını aç. Kurulumu değiştirmeden temel bileşenleri denetlemek için PowerShell’de `.\Kurulum.bat -Kontrol` çalıştır.
+Kurulumu değiştirmeden denetlemek için PowerShell’de `.\Kurulum.bat -Kontrol` çalıştır.
 
 </details>
 
-### İsteğe bağlı motorlar
+### İsteğe bağlı eklentiler
 
-- **Gemini:** `.env.example` dosyasını `.env` olarak kopyala ve kendi `GEMINI_API_KEY` değerini gir. Paneli yeniden başlat.
-- **Yapay zekâ görselleri ve maskot üretimi:** `hf download black-forest-labs/FLUX.2-klein-4B --exclude flux-2-klein-4b.safetensors` komutunu proje ortamındaki `hf.exe` ile çalıştır.
-- **Wan klip üretimi:** `indir_wan.ps1` betiği model ağırlıklarını indirir.
-- **Fon müziği:** Kendi ses dosyanı yükleyebilir veya ACE-Step 1.5’i ayrı bir Python ortamında kurabilirsin. Kod, ACE-Step ortamını `music_gen/ACE-Step-1.5/.venv` altında arar.
+- **Gemini / Claude senaryo asistanı:** `.env.example` dosyasını `.env` olarak kopyala, `GEMINI_API_KEY` veya `ANTHROPIC_API_KEY` gir ve paneli yeniden başlat.
+- **FLUX.2 klein 4B (görsel ve yeni maskot):** `.\tts\.venv\Scripts\hf.exe download black-forest-labs/FLUX.2-klein-4B --exclude flux-2-klein-4b.safetensors`
+- **Wan 2.2:** `.\indir_wan.ps1`
+- **LTX-Video 2B:** `LTX-Kurulum.bat`
+- **Fon müziği (ACE-Step 1.5):** Kendi ses dosyanı yükleyebilir veya ACE-Step 1.5 ortamını `music_gen/ACE-Step-1.5/.venv` altına kurabilirsin.
 
-## Geliştirme
+## Geliştirme ve Doğrulama
 
 ```powershell
 .\tts\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
 node --check arayuz/app.js
 ```
 
-- `uygulama.py` ve `arayuz/` yerel FastAPI panelini oluşturur.
-- `panel.py` gelişmiş Gradio araçlarını `/uzman/` altında sunar.
-- `uretim/` senaryo, seslendirme, klip, montaj ve kalite kontrolünü yürütür.
+- `uygulama.py` ve `arayuz/`: yerel FastAPI paneli (4 adımlı akış, Light/Dark tema, Prompt Atölyesi, 9:16/16:9/1:1 en-boy oranları, canlı prova, plan/maliyet doğrulama, YouTube/Shorts paketi).
+- `uretim/`: kurgu ve 9 sağlayıcılı LLM geçidi (`kurgu.py`), ses (`ses.py`), montaj/HyperFrames/altyazı (`anlatim.py`), bulut video adaptörleri (`bulut_motor.py`), Blender 3B sahne (`blender_sahne.py`), motor yönetimi (`ek_motor.py`, `framepack_cli.py`, `ltx_cli.py`, `longcat_cli.py`), ayarlar ve depolama (`ayarlar.py`, `ortam_yonetim.py`), kalite kontrolü (`qa.py`).
 
-Bu depo Windows için kaynak kodu ve kurulum betiklerini içerir. Model ağırlıkları kurulum sırasında indirilir. Kullanılan üçüncü taraf modellerin koşulları kendi model kartlarında yer alır.
+> Depo yalnızca kaynak kodu, testleri ve kurulum betiklerini içerir. Model ağırlıkları, `.env` API anahtarları, kişisel ses kayıtları ve üretilen videolar `.gitignore` ile dışarıda tutulur.

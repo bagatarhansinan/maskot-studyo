@@ -6,7 +6,7 @@
 <title>Maskot Stüdyo</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@700;800;900&display=swap">
-<link rel="stylesheet" href="/arayuz/app.css">
+<link rel="stylesheet" href="/arayuz/app.css?v=0.4.0">
 </head>
 <body>
 <header class="ust">
@@ -19,64 +19,256 @@
       <button class="adim" data-adim="4" aria-label="4. Üret"><b>4</b><span>Üret</span></button>
     </nav>
     <div class="ust-sag">
-      <label class="anahtar" title="Detaylı ayarları göster">
-        <input type="checkbox" id="detay-modu"><span class="anahtar-iz" aria-hidden="true"></span>Detaylı mod
+      <button type="button" class="yazi-dugme" id="tema-gecis" title="Açık / Koyu arayüz teması" aria-label="Açık / Koyu tema değiştir">🌙 Koyu</button>
+      <button type="button" class="yazi-dugme" id="projeler-ac" title="Kayıtlı projeleri aç veya sil">Projeler</button>
+      <button type="button" class="yazi-dugme" id="ortam-ac" title="Motorlar, depolama ve sürüm güncelleme">Motorlar</button>
+      <button type="button" class="yazi-dugme" id="ayarlar-ac" title="API anahtarları ve yapay zekâ ayarları">Ayarlar</button>
+      <label class="anahtar" title="Gelişmiş teknik ayarları göster">
+        <input type="checkbox" id="detay-modu"><span class="anahtar-iz" aria-hidden="true"></span>Detaylı
       </label>
-      <button class="yazi-dugme" id="rehber-ac">Nasıl kullanılır?</button>
-      <a class="yazi-dugme detay" href="/uzman/" target="_blank" rel="noopener">Uzman paneli ↗</a>
+      <button class="yazi-dugme" id="rehber-ac">Rehber</button>
     </div>
   </div>
 </header>
 
 <main>
-  <!-- 1 · MASKOT -->
+  <div class="hata-kutu" id="surum-uyari" role="alert" hidden></div>
+  <div class="guncelleme-seridi" id="guncelleme-seridi" role="status" hidden>
+    <span id="guncelleme-metin"></span>
+    <button type="button" class="dugme ana kucuk" id="guncelle-simdi">Şimdi güncelle</button>
+    <button type="button" class="yazi-dugme kucuk" id="guncelleme-gizle">Kapat</button>
+  </div>
+
+  <!-- 1 · ÜRETİM TÜRÜ -->
   <section class="bolum" data-bolum="1">
     <div class="bolum-bas">
       <h1>Nasıl bir video hazırlayalım?</h1>
-      <p class="alt">Üretim türünü seç. Aynı kurgu üzerinde daha sonra değiştirebilirsin.</p>
+      <p class="alt">Üretim türünü seç. Proje varsayılan motoru ile sahne bazındaki tercihler ayrı tutulur.</p>
     </div>
     <div class="uretim-turleri" id="uretim-turleri" role="group" aria-label="Üretim türü">
-      <button type="button" class="dugme" data-mod="maskot"><strong>Maskotlu anlatım</strong><small>Maskot ve animasyonlu bilgi kartları.</small></button>
-      <button type="button" class="dugme" data-mod="video"><strong>Video motoru</strong><small>Sinematik klipler, anlatıcı ve altyazı.</small></button>
-      <button type="button" class="dugme" data-mod="karma"><strong>Maskot + video motoru</strong><small>Kliplerin üzerinde maskot ve kartlar.</small></button>
+      <button type="button" class="dugme tur-kart" data-mod="maskot">
+        <img class="tur-onizleme" src="/dosya/maskot/anlatiyor.png" alt="" loading="lazy">
+        <span><strong>Maskotlu anlatım</strong><small>2B maskot, animasyonlu kart ve altyazı.</small></span>
+      </button>
+      <button type="button" class="dugme tur-kart" data-mod="video">
+        <img class="tur-onizleme" src="/arayuz/ornekler/video.jpg" alt="" loading="lazy">
+        <span><strong>Video motoru</strong><small>Tam ekran klip (Wan/LTX/MP4), anlatıcı ve altyazı.</small></span>
+      </button>
+      <button type="button" class="dugme tur-kart" data-mod="karma">
+        <img class="tur-onizleme" src="/arayuz/ornekler/karma.jpg" alt="" loading="lazy">
+        <span><strong>Maskot + video (yardımcı anlatıcı)</strong><small>Kart/klip üstünde sağ altta şeffaf maskot.</small></span>
+      </button>
+      <button type="button" class="dugme tur-kart" data-mod="blender">
+        <img class="tur-onizleme" src="/arayuz/ornekler/blender.jpg" alt="" loading="lazy">
+        <span><strong>Blender 3B Stüdyo</strong><small>Maskotunu seç, Türkçe prompt ile 3B sahne, ışık, dekor ve kamerayı yönetip düzelt.</small></span>
+      </button>
+      <button type="button" class="dugme tur-kart" data-mod="serbest">
+        <span class="tur-ikon" aria-hidden="true">✨</span>
+        <span><strong>Prompt Atölyesi (Tek Prompt → Görsel/Video)</strong><small>Türkçe yaz, yapay zekâ motora özel düzeltsin, düzenle ve doğrudan görsel/video üret.</small></span>
+      </button>
     </div>
-    <p class="not" id="video-modu-not" hidden>MP4 yükleyebilir veya sahneleri FLUX ve Wan ile ürettirebilirsin. Klip üretimi ekran kartına göre uzun sürebilir.</p>
+
+    <!-- PROMPT ATÖLYESİ (TEK PROMPT -> GÖRSEL / VİDEO) -->
+    <div class="kutu" id="serbest-atolye" hidden>
+      <h2>Prompt Atölyesi — Türkçe fikirden doğrudan görsel veya video</h2>
+      <p class="not">Türkçe ne görmek istediğini yaz. Seçtiğin yapay zekâ (Gemini, NVIDIA NIM, Claude, Ollama vb.) bunu seçtiğin motorun güçlü yönlerine göre profesyonel İngilizce prompt'a çevirir; üretmeden önce görüp düzenleyebilirsin.</p>
+      <div class="ayar-izgara">
+        <label class="alan"><span class="etiket">Çıktı türü</span>
+          <select id="serbest-tur">
+            <option value="video" selected>Video (MP4)</option>
+            <option value="gorsel">Görsel (PNG)</option>
+          </select></label>
+        <label class="alan"><span class="etiket">Hedef motor</span>
+          <select id="serbest-motor"></select></label>
+        <label class="alan" id="serbest-ilkkare-alan"><span class="etiket">İlk kare motoru</span>
+          <select id="serbest-ilkkare-motor">
+            <option value="flux" selected>FLUX.2 klein 4B (hızlı)</option>
+            <option value="longcat">LongCat-Image-Dev (yüksek ayrıntı)</option>
+          </select></label>
+        <label class="alan"><span class="etiket">En-boy oranı</span>
+          <select id="serbest-enboy">
+            <option value="9:16" selected>9:16 Dikey</option>
+            <option value="16:9">16:9 Yatay</option>
+            <option value="1:1">1:1 Kare</option>
+          </select></label>
+        <label class="alan"><span class="etiket">Prompt optimize edici (LLM)</span>
+          <select id="serbest-llm">
+            <option value="Gemini">Google Gemini</option>
+            <option value="NVIDIA">NVIDIA NIM (Ücretsiz)</option>
+            <option value="Claude">Claude</option>
+            <option value="OpenAI">OpenAI</option>
+            <option value="OpenRouter">OpenRouter</option>
+            <option value="DeepSeek">DeepSeek</option>
+            <option value="Ollama">Ollama (Yerel)</option>
+            <option value="LM Studio">LM Studio (Yerel)</option>
+            <option value="Ozel">Özel URL</option>
+          </select></label>
+      </div>
+      <div id="serbest-motor-ayarlar" class="ic-kutu detay" style="margin-top:10px"></div>
+      <label class="alan" style="margin-top:10px">
+        <span class="etiket">1) Türkçe fikrin (serbestçe yaz)</span>
+        <textarea id="serbest-turkce" rows="3" maxlength="1000" placeholder="Ör. Yağmurlu bir İstanbul gecesinde neon ışıklı dar sokakta buharı tüten bir çay bardağı, arka planda tramvay ışıkları yumuşakça geçiyor"></textarea>
+      </label>
+      <div class="ornek-serit">
+        <span class="ornek-etiket">Hazır fikirler:</span>
+        <button type="button" class="cip" data-serbest-ornek="Altın saatte orman içindeki şelaleden sıçrayan su damlaları, güneş ışığı sisin içinden süzülüyor">Orman şelalesi</button>
+        <button type="button" class="cip" data-serbest-ornek="Masada duran sıcak Türk kahvesinden ince dumanlar yükseliyor, pencereden sabah güneşi vuruyor">Sabah kahvesi</button>
+        <button type="button" class="cip" data-serbest-ornek="Gece gökyüzünde yavaşça parlayan kuzey ışıkları altında karlı bir dağ kulübesi">Kuzey ışıkları</button>
+      </div>
+      <div class="satir" style="margin-top:8px">
+        <button type="button" class="dugme ana" id="serbest-optimize">✨ Promptu optimize et ve önizle</button>
+        <span class="not" id="serbest-opt-durum" role="status"></span>
+      </div>
+      <div id="serbest-duzenle-alan" class="serbest-duzenle" hidden>
+        <p class="not" id="serbest-opt-aciklama"></p>
+        <div id="serbest-opt-uyari" class="uyari" hidden></div>
+        <label class="alan"><span class="etiket">2) Motora gidecek ilk kare / görsel prompt'u (düzenleyebilirsin)</span>
+          <textarea id="serbest-ik-edit" rows="3" maxlength="600"></textarea></label>
+        <label class="alan" id="serbest-hr-alan"><span class="etiket">Hareket prompt'u (düzenleyebilirsin)</span>
+          <textarea id="serbest-hr-edit" rows="2" maxlength="500"></textarea></label>
+        <div class="satir" style="margin-top:10px">
+          <button type="button" class="dugme ana buyuk" id="serbest-uret-dugme">🚀 Seçili motorla üret</button>
+          <span class="not" id="serbest-uret-durum" role="status"></span>
+        </div>
+      </div>
+      <div id="serbest-sonuc" class="serbest-sonuc" hidden></div>
+    </div>
+
+    <!-- BLENDER 3B STÜDYO (MASKOT SEÇ + TÜRKÇE PROMPT İLE 3B SAHNE YÖNET & DÜZELT) -->
+    <div class="kutu" id="blender-studyo" hidden>
+      <div class="bl-ust">
+        <div>
+          <h2>Blender 3B Sahne Atölyesi</h2>
+          <p class="not">Aşağıdan maskotunu seç, sahneyi Türkçe tarif et ve beğenmezsen yeni bir düzeltme prompt'u yazarak anında güncelle.</p>
+        </div>
+        <div class="bl-maskot-rozet" id="bl-maskot-rozet">
+          <img id="bl-maskot-img" src="" alt="">
+          <span><small>Seçili maskot</small><strong id="bl-maskot-ad">Maskot</strong></span>
+        </div>
+      </div>
+
+      <div class="ayar-izgara">
+        <label class="alan"><span class="etiket">3B Sunum tarzı</span>
+          <select id="bl-karakter">
+            <option value="maskot_sahne" selected>Seçili maskotum (3B stüdyo sahnesinde)</option>
+            <option value="3d_robot">3B eklem iskeletli robot kedi (renk özelleştirilebilir)</option>
+          </select></label>
+        <label class="alan"><span class="etiket">En-boy oranı</span>
+          <select id="bl-enboy">
+            <option value="9:16" selected>9:16 Dikey</option>
+            <option value="16:9">16:9 Yatay</option>
+            <option value="1:1">1:1 Kare</option>
+          </select></label>
+        <label class="alan"><span class="etiket">Prompt çözücü (LLM)</span>
+          <select id="bl-llm">
+            <option value="Gemini">Google Gemini</option>
+            <option value="NVIDIA">NVIDIA NIM (Ücretsiz)</option>
+            <option value="Claude">Claude</option>
+            <option value="OpenAI">OpenAI</option>
+            <option value="OpenRouter">OpenRouter</option>
+            <option value="DeepSeek">DeepSeek</option>
+            <option value="Ollama">Ollama (Yerel)</option>
+            <option value="LM Studio">LM Studio (Yerel)</option>
+            <option value="Ozel">Özel URL</option>
+          </select></label>
+      </div>
+
+      <label class="alan">
+        <span class="etiket">Blender sahne / düzeltme prompt'u (Türkçe)</span>
+        <textarea id="bl-prompt" rows="2" maxlength="800" placeholder="Ör. Neon pembe-mavi stüdyoda ışıklı podyum üstünde neşeyle el sallasın, kamera etrafında hafifçe dönsün — sonra 'ışığı ısıt, zıplasın' yazıp düzeltebilirsin"></textarea>
+      </label>
+      <div class="ornek-serit">
+        <span class="ornek-etiket">Hazır komutlar:</span>
+        <button type="button" class="cip" data-bl-ornek="Neon pembe-mavi stüdyoda çift neon halka önünde neşeyle el sallasın, kamera etrafında dönsün">Neon stüdyo + el salla</button>
+        <button type="button" class="cip" data-bl-ornek="Dramatik gün batımı ışığında podyumun üstünde anlatsın, kamera yavaşça yakınlaşsın">Gün batımı + podyum</button>
+        <button type="button" class="cip" data-bl-ornek="Derin uzay karanlığında süzülen ışıklı yıldızlar arasında sevinçle zıplayıp kutlasın">Uzay + kutlama</button>
+        <button type="button" class="cip" data-bl-ornek="3B robot kedi koyu lacivert gövde ve kırmızı atkı ile şaşkın baksın, soldan sağa gölge geçsin">3B robot koyu + kırmızı atkı</button>
+        <button type="button" class="cip" data-bl-ornek="Işığı biraz daha parlak ve sıcak yap, arka plana neon halka ekle">Düzelt: daha parlak + halka</button>
+      </div>
+      <div class="satir">
+        <button type="button" class="dugme ana" id="bl-prompt-uygula">✨ Promptu Blender ayarına uygula / düzelt</button>
+        <button type="button" class="yazi-dugme kucuk" id="bl-sifirla">Varsayılana dön</button>
+        <span class="not" id="bl-prompt-ozet" role="status"></span>
+      </div>
+
+      <div class="ic-kutu">
+        <strong style="display:block;margin-bottom:8px;font-size:13px">Aktif 3B Sahne Ayarları (elle de ince ayar yapabilirsin)</strong>
+        <div class="ayar-izgara">
+          <label class="alan"><span class="etiket">Poz</span><select id="bl-poz"></select></label>
+          <label class="alan"><span class="etiket">Hareket</span><select id="bl-hareket"></select></label>
+          <label class="alan"><span class="etiket">Kamera</span><select id="bl-kamera"></select></label>
+          <label class="alan"><span class="etiket">Işık atmosferi</span><select id="bl-isik"></select></label>
+          <label class="alan"><span class="etiket">Arka plan</span><select id="bl-arka"></select></label>
+          <label class="alan"><span class="etiket">3B Dekor</span><select id="bl-dekor"></select></label>
+        </div>
+        <div class="ayar-izgara detay" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--cizgi)">
+          <label class="alan"><span class="etiket">Işık şiddeti (0.4-2.2)</span><input type="number" id="bl-siddet" min="0.4" max="2.2" step="0.1" value="1.0"></label>
+          <label class="alan"><span class="etiket">Kamera lensi (32-85 mm)</span><input type="number" id="bl-lens" min="32" max="85" step="2" value="54"></label>
+          <label class="alan"><span class="etiket">Hareket hızı (0.4-2.2)</span><input type="number" id="bl-hiz" min="0.4" max="2.2" step="0.1" value="1.0"></label>
+          <label class="alan"><span class="etiket">3B Robot gövde rengi</span><input type="color" id="bl-govde-renk" value="#F7FAFA"></label>
+          <label class="alan"><span class="etiket">3B Robot vurgu rengi</span><input type="color" id="bl-vurgu-renk" value="#249E94"></label>
+          <label class="alan"><span class="etiket">3B Robot atkı rengi</span><input type="color" id="bl-atki-renk" value="#D9A838"></label>
+          <label class="alan"><span class="etiket">3B Robot göz rengi</span><input type="color" id="bl-goz-renk" value="#1FD6CC"></label>
+        </div>
+      </div>
+
+      <div class="satir">
+        <button type="button" class="dugme ana" id="bl-kare-onizle">🖼 Hızlı 3B Kare Önizle (~2 sn)</button>
+        <button type="button" class="dugme" id="bl-video-uret">🎬 3B Klip Üret</button>
+        <select id="bl-sure" style="width:auto;min-width:96px" aria-label="Blender klip süresi">
+          <option value="2.5">2.5 sn</option>
+          <option value="3.5" selected>3.5 sn</option>
+          <option value="5.0">5 sn</option>
+        </select>
+        <button type="button" class="dugme" id="bl-kurguya-aktar" style="margin-left:auto">✓ Sahnelere uygula &amp; Kurguya geç →</button>
+      </div>
+      <p class="not" id="bl-render-durum" role="status"></p>
+      <div id="bl-sonuc" class="serbest-sonuc" hidden></div>
+    </div>
+
+    <div class="kutu" id="motor-secim-kutu" hidden>
+      <h2>Proje varsayılan video motoru</h2>
+      <p class="not">Yeni eklenen sahneler bu motorla başlar. Kurgu adımında tek bir sahneye özel motor ya da MP4 seçtiğinde o tercih korunur.</p>
+      <p class="not" id="donanim-ozet"></p>
+      <div class="motor-izgara" id="motor-durum-liste"></div>
+    </div>
+
     <div class="maskot-secim-bolumu" id="maskot-secim-bolumu">
-    <div class="bolum-bas">
-      <h2>Videonu kim anlatsın? <button class="soru" data-yardim="maskot" aria-label="Yardım: maskot">?</button></h2>
-      <p class="alt">Bir maskot seç. Her sahnede farklı bir pozla ekranda olacak.</p>
-    </div>
-    <div class="maskot-izgara" id="maskotlar"></div>
-    <div class="kutu poz-seridi-kutu">
-      <h3>Bu maskotun pozları <button class="soru" data-yardim="poz" aria-label="Yardım: poz">?</button></h3>
-      <div class="poz-seridi" id="poz-seridi"></div>
-    </div>
-    <details class="kutu acilir" id="maskot-atolyesi">
-      <summary>Yeni maskot tasarla</summary>
-      <div class="maskot-form">
-        <label class="alan"><span class="etiket">Maskot adı</span>
-          <input type="text" id="maskot-ad" maxlength="60" placeholder="Ör. Mavi Baykuş">
-        </label>
-        <label class="alan"><span class="etiket">Nasıl görünsün?</span>
-          <textarea id="maskot-tarif" maxlength="500" placeholder="Ör. Yuvarlak gözlüklü, mavi tüyleri ve sarı atkısı olan neşeli bir baykuş"></textarea>
-        </label>
+      <div class="bolum-bas">
+        <h2>Videonu kim anlatsın? <button class="soru" data-yardim="maskot" aria-label="Yardım: maskot">?</button></h2>
+        <p class="alt">Bir maskot seç. Her sahnede farklı bir pozla ekranda olacak.</p>
       </div>
-      <div class="satir" id="maskot-tarif-ornekleri" aria-label="Örnek maskot tarifleri">
-        <button type="button" class="dugme" data-ornek-ad="Bilge Baykuş" data-ornek-tarif="Mavi tüylü, yuvarlak gözlüklü, sarı atkılı ve meraklı bir baykuş">Bilge baykuş</button>
-        <button type="button" class="dugme" data-ornek-ad="Meraklı Robot" data-ornek-tarif="Turkuaz bir gövdesi, küçük anteni ve gülümseyen yüz ekranı olan bir robot">Meraklı robot</button>
-        <button type="button" class="dugme" data-ornek-ad="Hızlı Tilki" data-ornek-tarif="Turuncu tüylü, mor spor ayakkabılı ve enerjik bir tilki">Hızlı tilki</button>
+      <div class="maskot-izgara" id="maskotlar"></div>
+      <div class="kutu poz-seridi-kutu">
+        <h3>Bu maskotun pozları <button class="soru" data-yardim="poz" aria-label="Yardım: poz">?</button></h3>
+        <div class="poz-seridi" id="poz-seridi"></div>
       </div>
-      <button type="button" class="dugme ana" id="maskot-uret">Maskotu oluştur</button>
-      <p class="not">Çizim ve pozlar bilgisayarında üretilir. Ekran kartına göre uzun sürebilir.</p>
-    </details>
-    <div class="satir">
-      <p class="not" id="maskot-uretim-durum" role="status" hidden></p>
-      <button type="button" class="dugme tehlike" id="maskot-iptal" hidden>Maskot üretimini durdur</button>
-    </div>
-    <div class="kutu" id="eksik-maskotlar" hidden>
-      <h3>Pozları eksik maskotlar</h3>
-      <div class="maskot-izgara" id="eksik-maskot-liste"></div>
-    </div>
+      <details class="kutu acilir" id="maskot-atolyesi">
+        <summary>Yeni maskot tasarla</summary>
+        <div class="maskot-form">
+          <label class="alan"><span class="etiket">Maskot adı</span>
+            <input type="text" id="maskot-ad" maxlength="60" placeholder="Ör. Mavi Baykuş">
+          </label>
+          <label class="alan"><span class="etiket">Nasıl görünsün?</span>
+            <textarea id="maskot-tarif" maxlength="500" placeholder="Ör. Yuvarlak gözlüklü, mavi tüyleri ve sarı atkısı olan neşeli bir baykuş"></textarea>
+          </label>
+        </div>
+        <div class="satir" id="maskot-tarif-ornekleri" aria-label="Örnek maskot tarifleri">
+          <button type="button" class="dugme" data-ornek-ad="Bilge Baykuş" data-ornek-tarif="Mavi tüylü, yuvarlak gözlüklü, sarı atkılı ve meraklı bir baykuş">Bilge baykuş</button>
+          <button type="button" class="dugme" data-ornek-ad="Meraklı Robot" data-ornek-tarif="Turkuaz bir gövdesi, küçük anteni ve gülümseyen yüz ekranı olan bir robot">Meraklı robot</button>
+          <button type="button" class="dugme" data-ornek-ad="Hızlı Tilki" data-ornek-tarif="Turuncu tüylü, mor spor ayakkabılı ve enerjik bir tilki">Hızlı tilki</button>
+        </div>
+        <button type="button" class="dugme ana" id="maskot-uret">Maskotu oluştur</button>
+        <p class="not">Çizim ve pozlar bilgisayarında üretilir. Ekran kartına göre uzun sürebilir.</p>
+      </details>
+      <div class="satir">
+        <p class="not" id="maskot-uretim-durum" role="status" hidden></p>
+        <button type="button" class="dugme tehlike" id="maskot-iptal" hidden>Maskot üretimini durdur</button>
+      </div>
+      <div class="kutu" id="eksik-maskotlar" hidden>
+        <h3>Pozları eksik maskotlar</h3>
+        <div class="maskot-izgara" id="eksik-maskot-liste"></div>
+      </div>
     </div>
     <div class="alt-cubuk"><span></span><button class="dugme ana" data-git="2">Devam: kurguyu yaz →</button></div>
   </section>
@@ -85,33 +277,73 @@
   <section class="bolum" data-bolum="2" hidden>
     <div class="bolum-bas">
       <h1>Kurguyu yaz <button class="soru" data-yardim="kurgu" aria-label="Yardım: kurgu">?</button></h1>
-      <p class="alt">Videon sahnelerden oluşur. Her sahnede anlatıcı bir iki cümle söyler, üstte bir bilgi kartı çıkar.</p>
+      <p class="alt">Seslendirmeden önce anlatımı, kartı, pozu ve görsel hareketi inceleyip onayla.</p>
     </div>
     <div class="kurgu-duzen">
       <div class="kurgu-sol">
         <div class="konu-satiri">
-        <label class="alan">
-          <span class="etiket">Videonun konusu <button class="soru" data-yardim="konu" aria-label="Yardım: konu">?</button></span>
-          <input type="text" id="konu" maxlength="80" placeholder="ör. Arılar yeni evlerini nasıl seçer?">
-        </label>
-        <label class="alan">
-          <span class="etiket">Hedef süre (sn)</span>
-          <input type="number" id="kurgu-hedef-sure" min="1" step="1" value="45" inputmode="numeric">
-        </label>
-        <button type="button" class="dugme ana" id="kurgu-ai" aria-describedby="kurgu-ai-bilgi">Kurguyu hazırla</button>
+          <label class="alan">
+            <span class="etiket">Videonun konusu <button class="soru" data-yardim="konu" aria-label="Yardım: konu">?</button></span>
+            <input type="text" id="konu" maxlength="80" placeholder="ör. Ay'da yürümek neden zor?">
+          </label>
+          <label class="alan">
+            <span class="etiket">Hedef süre (sn)</span>
+            <input type="number" id="kurgu-hedef-sure" min="1" step="1" value="45" inputmode="numeric">
+          </label>
+          <button type="button" class="dugme ana" id="kurgu-ai" aria-describedby="kurgu-ai-bilgi">Kurguyu hazırla</button>
         </div>
-        <p class="not" id="kurgu-ai-bilgi">Gemini sahne sayısını hedef süreye göre seçer. Kesin süre, seslendirme tamamlanınca belli olur.</p>
+        <div class="ornek-serit" id="konu-ornekleri" aria-label="Örnek konular">
+          <span class="ornek-etiket">Hazır konular:</span>
+          <button type="button" class="cip" data-ornek-konu="Ay'da yürümek neden zor?">Ay'da yürümek neden zor?</button>
+          <button type="button" class="cip" data-ornek-konu="Arılar yeni evini nasıl oylayarak seçer?">Arıların demokrasisi</button>
+          <button type="button" class="cip" data-ornek-konu="Kahve beynimizi aslında nasıl kandırır?">Kahve beyni nasıl etkiler?</button>
+          <button type="button" class="cip" data-ornek-konu="Okyanusun en derin yerinde ne var?">Okyanusun en derin yeri</button>
+        </div>
+        <div class="satir llm-satir">
+          <label class="alan">
+            <span class="etiket">Yapay zekâ sağlayıcı</span>
+            <select id="kurgu-saglayici">
+              <option value="Gemini">Google Gemini</option>
+              <option value="NVIDIA">NVIDIA NIM (build.nvidia.com, ücretsiz)</option>
+              <option value="Claude">Anthropic Claude</option>
+              <option value="OpenAI">OpenAI (GPT)</option>
+              <option value="OpenRouter">OpenRouter (100+ model)</option>
+              <option value="DeepSeek">DeepSeek</option>
+              <option value="Ollama">Ollama (Yerel, ücretsiz)</option>
+              <option value="LM Studio">LM Studio (Yerel, ücretsiz)</option>
+              <option value="Ozel">Özel OpenAI-uyumlu URL</option>
+            </select>
+          </label>
+          <label class="alan detay">
+            <span class="etiket">Model (boşsa varsayılan)</span>
+            <input type="text" id="kurgu-model" maxlength="120" placeholder="Ör. mistralai/mistral-large-4-1t-a52b, google/gemma-3-12b-it">
+          </label>
+          <button type="button" class="dugme detay" id="kurgu-metin-yenile">Yalnız metni yenile</button>
+          <button type="button" class="dugme detay" id="kurgu-gorsel-yenile">Yalnız görsel tariflerini yenile</button>
+          <button type="button" class="dugme" id="turkce-denetle">Türkçe yazım kontrolü</button>
+        </div>
+        <p class="not" id="kurgu-ai-bilgi">Seçili yapay zekâ, sahne sayısını ve seçtiğin video motoruna özel profesyonel görsel/hareket tariflerini otomatik yazar. İleri seçenekler için üstten <b>Detaylı</b> modunu aç.</p>
         <div class="satir">
           <p class="not" id="kurgu-ai-durum" role="status"></p>
-          <button type="button" class="dugme" id="kurgu-ai-uygula" hidden>Taslağı editöre aktar</button>
+          <button type="button" class="dugme ana" id="kurgu-ai-uygula" hidden>Taslağı editöre aktar</button>
         </div>
-        <details class="kutu acilir" id="kurgu-taslak-icerik" hidden>
-          <summary>Aktarmadan önce sahneleri oku</summary>
-          <ol id="kurgu-taslak-sahneler"></ol>
+        <details class="kutu acilir" id="kurgu-taslak-icerik" hidden open>
+          <summary>Aktarmadan önce taslağı incele (metin, kart, poz, görsel ve hareket)</summary>
+          <ol id="kurgu-taslak-sahneler" class="taslak-liste"></ol>
         </details>
+        <div class="kutu" id="turkce-oneri-kutu" hidden>
+          <h3>Önerilen Türkçe düzeltmeler</h3>
+          <p class="not">Özel adlar korunur. Onayladığında seslendirme, kart ve altyazı aynı metinden türer.</p>
+          <div id="turkce-oneri-liste"></div>
+          <div class="satir">
+            <button type="button" class="dugme ana" id="turkce-uygula">Önerileri uygula</button>
+            <button type="button" class="dugme" id="turkce-kapat">Kapat</button>
+          </div>
+        </div>
         <div class="sahne-arac">
           <span id="sure-ozet" class="rozet-yumusak"></span>
           <span class="bosluk"></span>
+          <button type="button" class="yazi-dugme" id="storyboard-mod" aria-pressed="false">⊞ Storyboard görünümü</button>
           <button class="yazi-dugme" id="ornek-yukle">Örnek kurguyu yükle</button>
           <button class="yazi-dugme" id="kurgu-temizle">Baştan başla</button>
         </div>
@@ -134,7 +366,7 @@
             <button class="soru" data-yardim="canli" aria-label="Yardım: canlı önizleme">?</button>
             <button class="yazi-dugme kucuk" id="kare-yenile" title="Animasyonu yeniden oynat">↻ Tekrar oynat</button>
           </div>
-          <div class="telefon"><iframe id="kare" title="Seçili sahnenin önizlemesi" tabindex="-1"></iframe></div>
+          <div class="telefon"><iframe id="kare" title="Seçili sahnenin önizlemesi" sandbox="allow-same-origin" tabindex="-1"></iframe></div>
           <p class="not ortali" id="kare-durum" role="status">Yerleşim önizlemesi. Ses ve altyazı zamanlaması üretimde eklenir.</p>
         </div>
         <button class="dugme cizgili tam" id="tum-onizle">Bütün sahneleri tek resimde gör (~1 dk)
@@ -142,25 +374,36 @@
         <div id="taslak-alan" class="taslak-alan" hidden></div>
       </aside>
     </div>
-    <div class="alt-cubuk"><button class="dugme" data-git="1">← Maskot</button><button class="dugme ana" data-git="3">Devam: ses ve görünüm →</button></div>
+    <div class="alt-cubuk"><button class="dugme" data-git="1">← Üretim türü</button><button class="dugme ana" data-git="3">Devam: ses ve görünüm →</button></div>
   </section>
 
   <!-- 3 · SES VE GÖRÜNÜM -->
   <section class="bolum" data-bolum="3" hidden>
     <div class="bolum-bas">
       <h1>Ses ve görünüm</h1>
-      <p class="alt">Dinleyerek seç. Hiçbir şeye dokunmazsan hazır seçimlerle devam edilir.</p>
+      <p class="alt">Dinleyerek seç, seçili sahneyi kendi metninle prova et ve onayla.</p>
     </div>
 
     <div class="kutu">
       <h2>Anlatıcı sesi <button class="soru" data-yardim="anlatici" aria-label="Yardım: anlatıcı">?</button></h2>
       <div class="secim-izgara" id="sesler"></div>
       <details class="acilir ic">
-        <summary>Kendi anlatıcını tarif et <button class="soru" data-yardim="ses-tarif" aria-label="Yardım: ses tarifi">?</button></summary>
+        <summary>Kendi anlatıcını tarif et veya mikrofondan sesini kaydet <button class="soru" data-yardim="ses-tarif" aria-label="Yardım: ses tarifi">?</button></summary>
         <div class="satir">
           <input type="text" id="ses-tarif" maxlength="300" placeholder="ör. Genç kadın, sıcak ve samimi, hafif gülümseyen ses">
           <input type="text" id="ses-ad" maxlength="60" placeholder="Ad (isteğe bağlı)" class="kisa">
           <button class="dugme" id="ses-tasarla">10 sn örnek üret</button>
+        </div>
+        <div class="ornek-serit" aria-label="Hazır ses tarifleri">
+          <span class="ornek-etiket">Örnekler:</span>
+          <button type="button" class="cip" data-ornek-ses="Sıcak, derin ve güven veren erkek belgesel anlatıcısı">Belgesel anlatıcısı</button>
+          <button type="button" class="cip" data-ornek-ses="Genç kadın, enerjik, neşeli ve net diksiyonlu">Enerjik genç kadın</button>
+          <button type="button" class="cip" data-ornek-ses="Sakin, yumuşak tonlu gece radyo spikeri">Sakin radyo spikeri</button>
+        </div>
+        <div class="satir" style="margin-top:8px">
+          <input type="text" id="mik-ad" maxlength="60" placeholder="Kayıt adı (ör. Kendi Sesim)" class="kisa">
+          <button type="button" class="dugme" id="mik-kayit-dugme">🎙 Mikrofonla 8-15 sn kaydet</button>
+          <span class="not" id="mik-durum"></span>
         </div>
         <p class="not" id="ses-durum"></p>
       </details>
@@ -169,37 +412,102 @@
     <div class="kutu">
       <h2>Fon müziği <button class="soru" data-yardim="muzik" aria-label="Yardım: müzik">?</button></h2>
       <div class="secim-izgara" id="muzikler"></div>
-      <div class="detay">
-        <details class="acilir ic">
-          <summary>Kendi müziğin <button class="soru" data-yardim="muzik-kendi" aria-label="Yardım: kendi müziğin">?</button></summary>
-          <div class="satir">
-            <input type="text" id="muzik-tarif" maxlength="300" placeholder="İngilizce tarif, ör. calm acoustic guitar, warm, no vocals">
-            <button class="dugme" id="muzik-uret">Üret ve dinle (60 sn)</button>
-          </div>
-          <div class="satir"><label class="dugme cizgili">Dosya yükle<input type="file" id="muzik-dosya" accept="audio/*" hidden></label></div>
-          <p class="not" id="muzik-durum"></p>
-        </details>
-        <label class="alan satir-alan">
-          <span class="etiket">Müzik seviyesi <button class="soru" data-yardim="seviye" aria-label="Yardım: müzik seviyesi">?</button></span>
-          <input type="range" id="muzik-seviye" min="0" max="0.4" step="0.01" value="0.10"><output id="seviye-yazi">10</output>
-        </label>
-      </div>
+      <label class="alan satir-alan">
+        <span class="etiket">Müzik seviyesi <button class="soru" data-yardim="seviye" aria-label="Yardım: müzik seviyesi">?</button></span>
+        <input type="range" id="muzik-seviye" min="0" max="0.4" step="0.01" value="0.10"><output id="seviye-yazi">10</output>
+      </label>
+      <p class="not" id="muzik-sifir-not" hidden>Müzik seviyesi 0: final videoda fon müziği çalmayacak, yalnız anlatım kalacak.</p>
+      <details class="acilir ic">
+        <summary>Kendi müziğini tarif et <button class="soru" data-yardim="muzik-kendi" aria-label="Yardım: kendi müziğin">?</button></summary>
+        <div class="satir">
+          <input type="text" id="muzik-tarif" maxlength="300" placeholder="İngilizce tarif, ör. calm acoustic guitar, warm, no vocals">
+          <button class="dugme" id="muzik-uret">Üret ve dinle (60 sn)</button>
+          <label class="dugme cizgili">Dosya yükle<input type="file" id="muzik-dosya" accept="audio/*" hidden></label>
+        </div>
+        <div class="ornek-serit" aria-label="Hazır müzik tarifleri">
+          <span class="ornek-etiket">Örnekler:</span>
+          <button type="button" class="cip" data-ornek-muzik="warm lo-fi beats with soft piano, relaxing, no vocals">Lo-fi piyano</button>
+          <button type="button" class="cip" data-ornek-muzik="cinematic ambient space synth, curious and inspiring, no vocals">Sinematik uzay</button>
+          <button type="button" class="cip" data-ornek-muzik="upbeat acoustic guitar and light claps, cheerful, no vocals">Neşeli gitar</button>
+        </div>
+        <p class="not" id="muzik-durum"></p>
+      </details>
     </div>
 
     <div class="kutu">
-      <h2>Renk teması <button class="soru" data-yardim="tema" aria-label="Yardım: tema">?</button></h2>
+      <h2>Renk teması ve altyazı <button class="soru" data-yardim="tema" aria-label="Yardım: tema">?</button></h2>
       <div class="tema-izgara" id="temalar"></div>
-      <div class="detay ayar-izgara">
+      <div class="gorunum-canli-kutu" id="gorunum-canli-onizleme" aria-label="Canlı görünüm ve altyazı önizlemesi">
+        <div class="telefon gorunum-telefon" id="gorunum-telefon">
+          <iframe id="gorunum-kare" title="Canlı tema ve altyazı önizlemesi" sandbox="allow-same-origin" tabindex="-1"></iframe>
+        </div>
+        <div class="gc-bilgi">
+          <strong id="gc-ozet-baslik">9:16 Dikey · Karaoke kutu</strong>
+          <small>Renk teması, en-boy oranı, altyazı yeri/boyutu/stili, maskot yeri ve marka filigranı gerçek sahne üstünde anında güncellenir.</small>
+          <div class="ornek-serit" style="margin-top:8px">
+            <span class="ornek-etiket">Hızlı marka örneği:</span>
+            <button type="button" class="cip" data-ornek-marka="@maskotstudyo">@maskotstudyo</button>
+            <button type="button" class="cip" data-ornek-marka="">Filigranı temizle</button>
+          </div>
+        </div>
+      </div>
+      <div class="ayar-izgara">
+        <label class="alan"><span class="etiket">Video en-boy oranı</span>
+          <select id="en-boy">
+            <option value="9:16" selected>9:16 Dikey (Shorts / Reels)</option>
+            <option value="16:9">16:9 Yatay (YouTube)</option>
+            <option value="1:1">1:1 Kare (Instagram / LinkedIn)</option>
+          </select></label>
+        <label class="alan"><span class="etiket">Altyazı stili</span>
+          <select id="altyazi-stil">
+            <option value="kutu" selected>Karaoke kutu (varsayılan)</option>
+            <option value="dis_cizgi">Kalın dış çizgi (arka plansız)</option>
+            <option value="minimal">Minimal cam</option>
+            <option value="hormozi">Hormozi vurgu (sarı-kalın)</option>
+          </select></label>
         <label class="alan"><span class="etiket">Altyazı yeri <button class="soru" data-yardim="altyazi" aria-label="Yardım: altyazı">?</button></span>
           <select id="altyazi-konum"><option value="ust">Üstte</option><option value="orta" selected>Ortada</option><option value="alt">Altta</option></select></label>
-        <label class="alan"><span class="etiket">Altyazı boyutu</span>
+        <label class="alan"><span class="etiket">Altyazı boyutu <output id="altyazi-boyut-yazi" class="rozet-yumusak">52 px</output></span>
           <input type="range" id="altyazi-boyut" min="36" max="80" step="2" value="52"></label>
         <label class="alan"><span class="etiket">Maskot yeri <button class="soru" data-yardim="maskot-yer" aria-label="Yardım: maskot yeri">?</button></span>
           <select id="maskot-konum"><option value="orta" selected>Ortada, büyük</option><option value="sag">Sağda, küçük</option></select></label>
-        <label class="alan onay"><input type="checkbox" id="telaffuz" checked>
-          <span>Telaffuz kontrolü <button class="soru" data-yardim="telaffuz" aria-label="Yardım: telaffuz">?</button></span></label>
+        <label class="alan"><span class="etiket">Marka / Kanal filigranı</span>
+          <input type="text" id="marka-yazi" maxlength="48" placeholder="Ör. @maskotstudyo (isteğe bağlı)"></label>
+        <label class="alan onay-kutu"><span class="etiket">Telaffuz kontrolü <button class="soru" data-yardim="telaffuz" aria-label="Yardım: telaffuz">?</button></span>
+          <span class="onay"><input type="checkbox" id="telaffuz" checked><span>Whisper ile denetle</span></span></label>
+        <label class="alan detay"><span class="etiket">Kare hızı (FPS)</span>
+          <select id="video-fps"><option value="30" selected>30 fps (akıcı)</option><option value="24">24 fps (sinematik)</option></select></label>
+        <label class="alan onay-kutu detay"><span class="etiket">Otomatik ses ducking</span>
+          <span class="onay"><input type="checkbox" id="ses-ducking" checked><span>Konuşma altında müziği kıs</span></span></label>
       </div>
     </div>
+
+    <div class="kutu" id="prova-kutu">
+      <h2>Seçili sahneyi dinle ve izle (hızlı prova)</h2>
+      <p class="not">Hızlı düşük adımlı sesle (10 adım, ~3× daha hızlı) sahnenin yerleşimini, altyazısını ve müziğini anında test et.</p>
+      <div class="satir">
+        <label class="alan"><span class="etiket">Prova sahnesi</span><select id="prova-sahne-sec"></select></label>
+        <button type="button" class="dugme ana" id="prova-baslat">▶ Hızlı prova başlat</button>
+        <button type="button" class="dugme" id="prova-yeniden" hidden>↻ Yeniden seslendir</button>
+        <button type="button" class="dugme" id="prova-onayla" hidden>✓ Bu sesi onayla</button>
+        <label class="onay detay" style="margin-left:auto"><input type="checkbox" id="prova-tam-kalite"><span>Tam kalite + telaffuz denetimi</span></label>
+      </div>
+      <p class="not" id="prova-durum" role="status"></p>
+      <div id="prova-telaffuz-uyari" class="uyari" hidden></div>
+      <div class="prova-alan" id="prova-alan" hidden>
+        <div class="telefon prova-telefon">
+          <iframe id="prova-kare" title="Prova sahne önizlemesi" sandbox="allow-same-origin" tabindex="-1"></iframe>
+          <div id="prova-altyazi-katman" class="prova-altyazi" hidden><span></span></div>
+        </div>
+        <div class="prova-sag">
+          <p id="prova-metin-goster"></p>
+          <audio id="prova-ses" controls></audio>
+          <audio id="prova-muzik" loop hidden></audio>
+          <p class="not" id="prova-bilgi"></p>
+        </div>
+      </div>
+    </div>
+
     <div class="alt-cubuk"><button class="dugme" data-git="2">← Kurgu</button><button class="dugme ana" data-git="4">Devam: üret →</button></div>
   </section>
 
@@ -207,18 +515,43 @@
   <section class="bolum" data-bolum="4" hidden>
     <div class="bolum-bas">
       <h1>Videoyu üret <button class="soru" data-yardim="uret" aria-label="Yardım: üretim">?</button></h1>
-      <p class="alt">Video bilgisayarında hazırlanır. Bekleme süresi, sahnelere ve seçilen görsellere göre değişir.</p>
+      <p class="alt">Aşağıdaki plan sunucunun gerçekten çalıştıracağı adımları gösterir. Hata olursa tamamlanan sahneler korunur.</p>
     </div>
     <div class="uret-duzen">
       <div class="kutu ozet" id="ozet"></div>
       <div class="kutu">
         <div id="uret-hazir">
+          <div class="kutu ic-kutu proje-hedef-kutu" style="margin-bottom:12px">
+            <div class="proje-hedef-izgara">
+              <label class="alan">
+                <span class="etiket">Proje klasörü adı (isteğe bağlı)</span>
+                <input type="text" id="proje-klasor-adi" maxlength="80" placeholder="Boşsa otomatik tarih + konu">
+              </label>
+              <label class="alan">
+                <span class="etiket">Kayıt konumu (çıktı klasörü)</span>
+                <div class="anahtar-satir">
+                  <input type="text" id="proje-cikti-kok" maxlength="300" placeholder="Varsayılan: proje/cikti/" readonly>
+                  <button type="button" class="dugme kucuk" id="proje-klasor-sec">📁 Klasör seç…</button>
+                  <button type="button" class="yazi-dugme kucuk" id="proje-klasor-sifirla" title="Varsayılan cikti/ klasörüne dön">Sıfırla</button>
+                </div>
+              </label>
+            </div>
+          </div>
+          <div class="hiz-secici" id="hiz-secici" role="group" aria-label="Hız ve kalite modu" style="margin-bottom:12px">
+            <button type="button" class="dugme" data-hiz="hizli" aria-pressed="false"><strong>⚡ Hızlı üretim</strong><small>Daha kısa sürede sonuç (Wan 12 adım, ses 20 adım, NVENC)</small></button>
+            <button type="button" class="dugme" data-hiz="dengeli" aria-pressed="true"><strong>✨ Dengeli kalite</strong><small>Yüksek netlik ve akıcılık (Wan 20 adım, ses 24 adım, NVENC)</small></button>
+          </div>
           <button class="dugme ana buyuk tam" id="uret">🎬 Videoyu üret</button>
           <p class="not ortali" id="uret-uyari"></p>
+          <div id="kurtarma-alan" class="satir" hidden></div>
         </div>
         <div id="uret-suruyor" hidden>
           <ol class="asamalar" id="asamalar"></ol>
+          <progress id="uretim-ilerleme" aria-label="Üretim ilerlemesi" max="100" style="width:100%"></progress>
+          <p id="bitis-tahmini"></p>
           <p class="sure" id="gecen"></p>
+          <p class="not" id="ag-uyari" role="status" hidden></p>
+          <div id="tamamlanan-klipler" class="klip-galeri" hidden></div>
           <button class="dugme tehlike" id="iptal">Üretimi durdur</button>
           <details class="acilir ic detay"><summary>İşlem günlüğü</summary><pre id="gunluk"></pre></details>
         </div>
@@ -227,27 +560,60 @@
           <p class="not" id="sonuc-bilgi"></p>
           <video id="sonuc-video" controls playsinline preload="metadata" aria-label="Üretilen video"></video>
           <p class="not" id="sonuc-yol"></p>
-          <div class="satir"><a class="dugme ana" id="indir" download>MP4 indir</a><a class="dugme" id="altyazi-indir" download="altyazi.srt" hidden>Altyazıyı indir</a><button class="dugme" id="yeni-video">Kurguya dön</button></div>
+          <div id="sonuc-telaffuz" class="uyari" hidden></div>
+          <div class="satir">
+            <a class="dugme ana" id="indir" download>MP4 indir</a>
+            <a class="dugme" id="altyazi-indir" download="altyazi.srt" hidden>Altyazıyı indir</a>
+            <button class="dugme" id="yeni-video">Kurguya dön</button>
+          </div>
+          <div class="yt-paket" id="yt-paket" hidden>
+            <div class="yt-paket-bas">
+              <h3>YouTube / Shorts paketi</h3>
+              <span class="rozet-yumusak" id="yt-tur-rozet">Shorts</span>
+            </div>
+            <label class="alan">
+              <span class="etiket">Önerilen başlık</span>
+              <div class="satir">
+                <input type="text" id="yt-baslik" readonly>
+                <button type="button" class="dugme" id="yt-baslik-kopyala">Başlığı kopyala</button>
+              </div>
+            </label>
+            <label class="alan">
+              <span class="etiket">Açıklama, bölümler ve etiketler</span>
+              <textarea id="yt-aciklama" rows="5" readonly></textarea>
+            </label>
+            <div class="satir">
+              <button type="button" class="dugme" id="yt-aciklama-kopyala">Açıklamayı kopyala</button>
+            </div>
+          </div>
         </div>
         <div id="uret-hata" class="hata-kutu" role="alert" hidden></div>
       </div>
     </div>
     <details class="kutu acilir" id="video-gecmisi">
       <summary>Önceki videolar</summary>
+      <div class="satir" style="margin-bottom:10px">
+        <span class="not">Tamamlanan videoların burada listelenir.</span>
+        <button type="button" class="dugme tehlike kucuk" id="video-gecmisi-temizle" style="margin-left:auto">Tüm geçmişi temizle</button>
+      </div>
       <div class="satir" id="video-gecmisi-liste"></div>
+    </details>
+    <details class="kutu acilir detay" id="senaryo-json-detay">
+      <summary>Gelişmiş: Ham Senaryo JSON (Detaylı Mod)</summary>
+      <div class="satir" style="margin-bottom:8px">
+        <button type="button" class="dugme kucuk" id="json-yenile">JSON'u güncelle</button>
+        <button type="button" class="dugme kucuk" id="json-kopyala">Kopyala</button>
+      </div>
+      <pre id="senaryo-json-cikti" style="max-height:280px;overflow:auto;font-size:12px"></pre>
     </details>
     <div class="alt-cubuk"><button class="dugme" data-git="3">← Ses ve görünüm</button><span></span></div>
   </section>
 </main>
 
-<!-- yardım baloncuğu -->
 <div class="baloncuk" id="baloncuk" role="dialog" aria-modal="false" hidden><h4></h4><p></p></div>
-<!-- müzik/ses çalar (tek) -->
 <audio id="calar" preload="none"></audio>
-<!-- bildirim -->
 <div class="bildirim" id="bildirim" role="status" aria-live="polite" hidden></div>
 
-<!-- ilk açılış rehberi -->
 <div class="rehber" id="rehber" hidden>
   <div class="rehber-kart" role="dialog" aria-modal="true" aria-labelledby="rehber-baslik">
     <div class="rehber-resim" id="rehber-resim"></div>
@@ -261,6 +627,81 @@
   </div>
 </div>
 
-<script src="/arayuz/app.js"></script>
+<!-- MODALLAR: Ayarlar, Proje Kütüphanesi, Motorlar & Depolama, Görsel Büyütme -->
+<dialog class="studyo-modal modal-genis" id="modal-ayarlar" aria-labelledby="modal-ayarlar-baslik">
+  <div class="modal-bas">
+    <h2 id="modal-ayarlar-baslik">Ayarlar &amp; API Anahtarları</h2>
+    <button type="button" class="yazi-dugme" data-modal-kapat="modal-ayarlar">✕</button>
+  </div>
+  <div class="modal-govde">
+    <p class="not">Anahtarlar yalnızca bilgisayarındaki <code>.env</code> dosyasında saklanır, dışarı gönderilmez. Her satırdaki <b>Bağlantıyı test et</b> düğmesiyle kaydetmeden önce doğrulayabilirsin.</p>
+    <section class="ayar-bolum">
+      <h3>1 · Kurgu &amp; Prompt Yapay Zekâ Anahtarları (LLM)</h3>
+      <div class="ayar-liste" id="ayar-llm-alanlar"></div>
+    </section>
+    <section class="ayar-bolum">
+      <h3>2 · Yerel / Özel LLM Adresleri (Ücretsiz)</h3>
+      <div class="ayar-liste" id="ayar-url-alanlar"></div>
+      <div class="satir" style="margin-top:8px">
+        <select id="ayar-test-saglayici">
+          <option value="Ollama">Ollama (Yerel)</option>
+          <option value="LM Studio">LM Studio (Yerel)</option>
+          <option value="Ozel">Özel URL</option>
+        </select>
+        <button type="button" class="dugme kucuk" id="ayar-test-dugme">Yerel bağlantıyı test et</button>
+        <span class="not" id="ayar-test-sonuc"></span>
+      </div>
+    </section>
+    <section class="ayar-bolum">
+      <h3>3 · Bulut Video API Anahtarları (Seedance 2.0/2.5, Kling, Veo 3.1, Hailuo)</h3>
+      <div class="ayar-liste" id="ayar-bulut-alanlar"></div>
+    </section>
+  </div>
+  <div class="modal-alt">
+    <span class="not" id="ayar-kaydet-durum"></span>
+    <button type="button" class="dugme" data-modal-kapat="modal-ayarlar">Kapat</button>
+    <button type="button" class="dugme ana" id="ayar-kaydet-dugme">Kaydet</button>
+  </div>
+</dialog>
+
+<dialog class="studyo-modal modal-resim" id="modal-resim-buyut" aria-label="Büyük görsel önizleme">
+  <div class="modal-bas">
+    <strong id="resim-buyut-baslik">Onaylı ilk kare</strong>
+    <button type="button" class="yazi-dugme" data-modal-kapat="modal-resim-buyut">✕</button>
+  </div>
+  <div class="modal-resim-govde">
+    <img id="resim-buyut-img" src="" alt="Büyük görsel önizleme">
+  </div>
+</dialog>
+
+<dialog class="studyo-modal" id="modal-projeler" aria-labelledby="modal-projeler-baslik">
+  <div class="modal-bas">
+    <h2 id="modal-projeler-baslik">Proje Kütüphanesi</h2>
+    <button type="button" class="yazi-dugme" data-modal-kapat="modal-projeler">✕</button>
+  </div>
+  <div class="modal-govde">
+    <p class="not">Daha önce başlattığın veya tamamladığın projeleri tek tıkla editöre geri açabilir ya da silebilirsin.</p>
+    <div id="projeler-liste" class="modal-liste"></div>
+  </div>
+</dialog>
+
+<dialog class="studyo-modal" id="modal-ortam" aria-labelledby="modal-ortam-baslik">
+  <div class="modal-bas">
+    <h2 id="modal-ortam-baslik">Motorlar, Depolama &amp; Güncelleme</h2>
+    <button type="button" class="yazi-dugme" data-modal-kapat="modal-ortam">✕</button>
+  </div>
+  <div class="modal-govde">
+    <div id="ortam-ozet-kutu" class="ortam-ozet"></div>
+    <div class="satir" style="margin:10px 0">
+      <button type="button" class="dugme" id="ortam-onbellek-temizle">Geçici önbelleği temizle</button>
+      <button type="button" class="dugme" id="ortam-guncelleme-kontrol">Güncelleme kontrol et</button>
+      <span class="not" id="ortam-durum"></span>
+    </div>
+    <h3>Kurulu Modeller ve Disk Kullanımı</h3>
+    <div id="ortam-bilesen-liste" class="modal-liste"></div>
+  </div>
+</dialog>
+
+<script src="/arayuz/app.js?v=0.4.0"></script>
 </body>
 </html>

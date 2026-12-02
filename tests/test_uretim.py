@@ -291,14 +291,12 @@ class TestHatVePanel(unittest.TestCase):
             self.assertEqual(kayit["durum"], "iptal")
 
     def test_panel_yukleme_ve_ornekler(self):
-        import panel
-        self.assertIn("VoxCPM2", panel.durum_metni())
-        ad, metin, sahneler, hareket, muzik_t = panel.ornek_doldur("Arıların Demokrasisi")
-        self.assertEqual(ad, "arilarin_demokrasisi")
-        self.assertGreaterEqual(len(hat.sahneleri_ayristir(sahneler)), 3)
-        self.assertTrue(metin and hareket and muzik_t)
-        blok = panel.panel_olustur()
-        self.assertIsNotNone(blok)
+        from uretim import studyo_cekirdek
+        import uygulama
+        self.assertIn("VoxCPM2", studyo_cekirdek.durum_metni())
+        self.assertTrue(studyo_cekirdek.SESLER)
+        self.assertTrue(studyo_cekirdek.maskot_klasorleri())
+        self.assertIsNotNone(uygulama.app)
 
 
 if __name__ == "__main__":

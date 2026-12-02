@@ -5,6 +5,8 @@
 *.pem
 *.key
 /.claude/
+opencode.json
+screenshot-*.png
 
 # Python, Node ve model ortamları
 __pycache__/
@@ -41,3 +43,4 @@ node_modules/
 *.exe
 /KURULUM.md
 /eski_KURULUM.md
+/motorlar/

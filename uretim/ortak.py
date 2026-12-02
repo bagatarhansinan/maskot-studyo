@@ -11,8 +11,41 @@ KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TTS_PY = os.path.join(KOK, "tts", ".venv", "Scripts", "python.exe")
 ACE_KOK = os.path.join(KOK, "music_gen", "ACE-Step-1.5")
 ACE_PY = os.path.join(ACE_KOK, ".venv", "Scripts", "python.exe")
+HYPERFRAMES_BIN = os.path.join(KOK, "motorlar", "hyperframes", "node_modules", ".bin", "hyperframes.cmd")
 CIKTI = os.path.join(KOK, "cikti")
-HF_HUB = os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub")
+
+
+def hyperframes_yolu():
+    """Yerel kurulu HyperFrames CLI ikilisini döndür (yoksa None)."""
+    if os.path.isfile(HYPERFRAMES_BIN):
+        return HYPERFRAMES_BIN
+    return shutil.which("hyperframes")
+
+
+def hf_hub_yolu():
+    """HuggingFace Hub önbellek dizinini döndür (HF_HUB_CACHE / HF_HOME destekli)."""
+    if os.environ.get("HF_HUB_CACHE"):
+        return os.environ["HF_HUB_CACHE"]
+    if os.environ.get("HF_HOME"):
+        return os.path.join(os.environ["HF_HOME"], "hub")
+    return os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub")
+
+
+def surum_oku():
+    """Proje kökündeki VERSION dosyasından SemVer sürümünü oku."""
+    yol = os.path.join(KOK, "VERSION")
+    if os.path.isfile(yol):
+        try:
+            with open(yol, encoding="utf-8") as f:
+                s = f.read().strip()
+            if s:
+                return s
+        except OSError:
+            pass
+    return "0.4.0"
+
+
+HF_HUB = hf_hub_yolu()
 
 SONUC_ONEKI = "SONUC_JSON:"
 
@@ -149,6 +182,10 @@ def parca_durumlari():
         sonuc.append({"ad": "FFmpeg", "is": "Video/ses kurgu", "hazir": True, "detay": os.path.basename(ff)})
     except FileNotFoundError:
         sonuc.append({"ad": "FFmpeg", "is": "Video/ses kurgu", "hazir": False, "detay": "eksik"})
+
+    hf_bin = hyperframes_yolu()
+    sonuc.append({"ad": "HyperFrames (Yerel)", "is": "Video montaj motoru",
+                  "hazir": bool(hf_bin), "detay": "yerel kurulu" if hf_bin else "npx (çevrimiçi)"})
 
     return sonuc
 

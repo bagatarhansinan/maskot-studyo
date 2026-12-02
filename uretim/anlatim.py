@@ -1,23 +1,15 @@
 """Maskotlu anlatım videosu (Reels tarzı): üstte animasyonlu kart, ortada kelime kelime altyazı, altta poz
 değiştiren maskot. Çizim HyperFrames (Apache-2.0) ile, animasyonlar saf CSS (GSAP yok).
 
-python uretim/anlatim.py senaryo.json cikti_klasoru
+python uretim/anlatim.py senaryo.json cikti_klasoru [--yeniden-dene-sahne N]
 
-senaryo.json:
-{
-  "ses": "tts/sesler/01_sicak_derin_erkek.wav",   # anlatıcı klonu
-  "maskot": "maskot",                             # poz png'lerinin klasörü (maskot/<ad> de olur)
-  "muzik": "hazir.wav" | "muzik_tarifi": "...",   # ikisi de yoksa müziksiz
-  "muzik_seviye": 0.10,
-  "tema": "krem" | "koyu" | "pastel",
-  "altyazi_konum": "orta" | "ust" | "alt", "altyazi_boyut": 52,
-  "maskot_konum": "orta" | "sag",
-  "telaffuz_kontrol": true,
-  "sahneler": [{"metin": "Anlatım cümlesi.", "poz": "saskin", "kart": {"tur": "baslik", "yazi": "Mac'te *48 saat*"}}]
-}
-Kart türleri ve alanları KART_ALANLARI'nda. Kart yazılarında *yıldız* arası vurgulanır.
+Önbellek ve kurtarma:
+  - Doğrulanmış ara çıktılar (ses parçaları, görsel kartlar, sahne klipleri, müzik) parmak iziyle saklanır.
+  - Yarım yazılmış dosyalar tamamlanmış sayılmaz (atomik .tmp -> os.replace + doğrulama).
+  - Metin, motor, görsel veya ses değiştiğinde yalnız bundan etkilenen çıktılar geçersiz kılınır.
 """
 import difflib
+import hashlib
 import html
 import json
 import os
@@ -25,13 +17,17 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from uretim.ortak import ACE_PY, KOK, TTS_PY, ffmpeg_yolu, sonuc_oku  # noqa: E402
+from uretim.ek_motor import sahne_kaynak_coz  # noqa: E402
 from uretim.maskot_gorsel import maskot_katmani  # noqa: E402
+from uretim.ortak import ACE_PY, KOK, TTS_PY, ffmpeg_yolu, hyperframes_yolu, sonuc_oku  # noqa: E402
 from uretim.qa import video_bilgisi  # noqa: E402
+
+DURUM_ONEKI = "DURUM_JSON:"
 
 _TR_ESLEME = str.maketrans("ıİ", "ii")
 _SAYI_SOZLERI = dict(zip(
@@ -39,6 +35,36 @@ _SAYI_SOZLERI = dict(zip(
      "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan", "yüz"),
     (*range(10), *range(10, 101, 10)),
 ))
+
+
+def _durum_yaz(olay, **alanlar):
+    print(f"{DURUM_ONEKI}{json.dumps({'olay': olay, **alanlar}, ensure_ascii=False)}", flush=True)
+
+
+def _parmak_izi(veri):
+    ham = json.dumps(veri, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(ham).hexdigest()[:20]
+
+
+def _onbellek_oku(klasor):
+    yol = os.path.join(klasor, "onbellek.json")
+    if os.path.isfile(yol):
+        try:
+            with open(yol, encoding="utf-8") as f:
+                veri = json.load(f)
+            if isinstance(veri, dict):
+                return veri
+        except (OSError, ValueError):
+            pass
+    return {"ses": {}, "gorsel": {}, "klip": {}, "muzik": {}}
+
+
+def _onbellek_kaydet(klasor, veri):
+    yol = os.path.join(klasor, "onbellek.json")
+    gecici = yol + ".tmp"
+    with open(gecici, "w", encoding="utf-8") as f:
+        json.dump(veri, f, ensure_ascii=False, indent=2)
+    os.replace(gecici, yol)
 
 
 def _esleme_metni(metin):
@@ -58,9 +84,10 @@ def _yuzde_degeri(deger):
             return min(100.0, float(sum(sayilar[_esleme_metni(s)] for s in sozler)))
         return 0.0
 
+
 NPX = shutil.which("npx.cmd") or os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "nodejs", "npx.cmd")
 HF_SURUM = "hyperframes@0.9.102"
-SON_PAY = 0.8  # son sahne bitince kısa bekleme (sn)
+SON_PAY = 0.45  # son sahne bitince doğal, tutarlı kapanış payı (sn)
 
 # Panelde "Kart içeriği" alanı | ile bölünür; * ile başlayan alan kalan tüm parçaları liste olarak alır
 KART_ALANLARI = {
@@ -76,9 +103,10 @@ KART_ALANLARI = {
     "gorsel": ["istem", "yazi"],  # istem: FLUX tarifi ya da var olan resim dosyası
 }
 TEMALAR = {  # zemin, kart, yazı, çizgi/gölge, vurgu, ikincil vurgu
-    "krem": ("#FBF1E3", "#FFFDF8", "#2A1E1A", "#2A1E1A", "#C0392B", "#2B6CB0"),
-    "koyu": ("#17171F", "#24242F", "#F4F1EA", "#000000", "#FF6B5B", "#6CB4FF"),
-    "pastel": ("#EAF4F4", "#FFFFFF", "#23313D", "#23313D", "#E26D5C", "#3D7FB8"),
+    "krem": ("#FBF1E3", "#FFFDF8", "#221814", "#2A1E1A", "#D93829", "#1D6FB8"),
+    "koyu": ("#0F111A", "#1B1E2E", "#F5F3EE", "#08090F", "#FF6358", "#5CC8FF"),
+    "pastel": ("#E6F4F3", "#FFFFFF", "#1D2C38", "#23313D", "#E25E4C", "#2B7A9E"),
+    "gece": ("#080E1A", "#121C30", "#F0F6FC", "#04070D", "#FF5C8A", "#2CE6C8"),
 }
 MUZIK_TARZLARI = {  # panelde örneği dinlenen hazır fon müzikleri (ACE-Step tarifi)
     "Neşeli lo-fi": "light playful lo-fi beat, soft plucked synths, warm and upbeat, no vocals",
@@ -88,7 +116,33 @@ MUZIK_TARZLARI = {  # panelde örneği dinlenen hazır fon müzikleri (ACE-Step 
     "Belgesel orkestral": "cinematic documentary orchestral, light strings and soft percussion, inspiring, no vocals",
 }
 ORNEKLER = os.path.join(KOK, "animasyon", "ornekler")  # müzik ve tema örnek dosyaları
-ALTYAZI_KONUM = {"ust": "top:110px", "orta": "top:860px", "alt": "top:auto; bottom:110px"}
+ALTYAZI_KONUM = {"ust": "top:120px", "orta": "top:840px", "alt": "top:auto; bottom:210px"}
+EN_BOY_ORANLARI = {
+    "9:16": {"genislik": 1080, "yukseklik": 1920, "etiket": "9:16 Dikey (Shorts / Reels)", "data_res": "portrait", "sinif": "oran-9x16"},
+    "16:9": {"genislik": 1920, "yukseklik": 1080, "etiket": "16:9 Yatay (YouTube)", "data_res": "landscape", "sinif": "oran-16x9"},
+    "1:1": {"genislik": 1080, "yukseklik": 1080, "etiket": "1:1 Kare (Instagram / LinkedIn)", "data_res": "square", "sinif": "oran-1x1"},
+}
+ALTYAZI_STILLERI = {
+    "kutu": "Karaoke kutu (varsayılan)",
+    "dis_cizgi": "Kalın dış çizgi (arka plansız)",
+    "minimal": "Minimal cam",
+    "hormozi": "Hormozi vurgu (sarı-kalın)",
+}
+
+
+def yerlesim_denetle(ayar):
+    """Dikey 1080x1920 ekranda altyazı, kart ve maskot örtüşme risklerini döndürür."""
+    uyarilar = []
+    mod = ayar.get("mod", "maskot")
+    altyazi_konum = ayar.get("altyazi_konum", "orta")
+    altyazi_boyut = int(ayar.get("altyazi_boyut", 52))
+    maskot_konum = ayar.get("maskot_konum", "orta")
+    if mod != "video":
+        if altyazi_konum == "alt" and maskot_konum == "orta" and mod == "maskot":
+            uyarilar.append("Altyazı altta ve maskot ortada: maskot yukarı kaydırılarak çakışma önlendi.")
+        if altyazi_boyut >= 68:
+            uyarilar.append("Altyazı boyutu çok büyük; uzun kelimeler kart veya maskot bölgesine yaklaşabilir.")
+    return uyarilar
 
 
 def kart_coz(tur, icerik):
@@ -166,8 +220,7 @@ def kart_html(kart, bas, gorsel_src=None):
 
 
 def hizala(kelimeler, metin):
-    """Whisper kelime zamanlarını senaryo kelimelerine taşır: altyazı senaryoyla birebir aynı olur
-    (Whisper'ın 'FLUX'u 'Effluax' duyması ya da sessizlikte uydurduğu cümle ekrana çıkmaz)."""
+    """Whisper kelime zamanlarını senaryo kelimelerine taşır: altyazı senaryoyla birebir aynı olur."""
     hedef = metin.split()
     if not kelimeler or not hedef:
         return []
@@ -175,13 +228,13 @@ def hizala(kelimeler, metin):
                                  b=[_esleme_metni(w) for w in hedef], autojunk=False)
     sonuc = []
     for islem, a1, a2, b1, b2 in es.get_opcodes():
-        if b1 == b2:  # yalnız Whisper'da olan kelime: at
+        if b1 == b2:
             continue
         if islem == "equal":
             sonuc.extend((hedef[k], bas, bit)
                          for k, (_, bas, bit) in zip(range(b1, b2), kelimeler[a1:a2]))
             continue
-        if a1 == a2:  # Whisper duymamış: bir öncekinin bitişine yapıştır
+        if a1 == a2:
             bas = bit = sonuc[-1][2] if sonuc else kelimeler[0][1]
         else:
             bas, bit = kelimeler[a1][1], kelimeler[a2 - 1][2]
@@ -190,22 +243,119 @@ def hizala(kelimeler, metin):
     return sonuc
 
 
-def altyazi_klipleri(kelimeler, parca=3):
-    """Her kelime için bir klip: o anki 2-3 kelimelik grup, konuşulan kelime vurgulu."""
+_SORU_PARCACIK_RE = re.compile(r"^(?:mı|mi|mu|mü)(?:sınız|siniz|sunuz|sünüz|sın|sin|sun|sün|yım|yim|yum|yüm|yız|yiz|yuz|yüz)?[?!.,…]*$", re.IGNORECASE)
+
+
+def altyazi_grupla(kelimeler, sahne_kelime_sayilari=None, altyazi_boyut=52, max_kelime=4):
+    """Prova, gömülü MP4 altyazısı ve SRT için tek kanonik altyazı zaman çizelgesi üretir.
+
+    - Sahne sınırlarını asla aşmaz (önceki sahnenin son kelimesi ile sonrakinin ilk kelimesi birleşmez).
+    - Noktalama ve Türkçe soru eklerini ('değişti mi?' gibi) mümkünse birlikte tutar.
+    - Altyazı boyutuna göre karakter sınırını ayarlar (360x640 telefonda iki satırda temiz okunur).
+    """
+    if not kelimeler:
+        return []
+    # Zaten gruplanmış liste verilmişse doğrudan döndür
+    if isinstance(kelimeler[0], dict) and "kelimeler" in kelimeler[0]:
+        return kelimeler
+
+    max_kar = max(18, min(32, round(28 * 52 / max(36, int(altyazi_boyut or 52)))))
+    sinirlar = set()
+    if sahne_kelime_sayilari:
+        toplam = 0
+        for adet in sahne_kelime_sayilari[:-1]:
+            toplam += int(adet)
+            sinirlar.add(toplam)
+
+    ham_gruplar = []
+    mevcut = []
+    for idx, (w, bas, bit) in enumerate(kelimeler):
+        if idx in sinirlar and mevcut:
+            ham_gruplar.append(mevcut)
+            mevcut = []
+
+        aday_metin = " ".join([*(x[0] for x in mevcut), w])
+        soru_eki = bool(_SORU_PARCACIK_RE.match(w))
+
+        # Yeni gruba geçme koşulu (soru ekini tek başına bırakma)
+        if mevcut and not soru_eki and (len(mevcut) >= max_kelime or len(aday_metin) > max_kar):
+            # Eğer sıradaki kelime (idx+1) bir soru ekiyse ve mevcut>=2 ise bu kelimeyi soru ekiyle birlikte yeni gruba al
+            ham_gruplar.append(mevcut)
+            mevcut = []
+
+        mevcut.append((w, float(bas), float(bit)))
+
+        # Cümle sonu noktalama -> grubu hemen kapat
+        son_harf = w.rstrip('”"»)]')
+        if son_harf.endswith((".", "!", "?", "…")):
+            ham_gruplar.append(mevcut)
+            mevcut = []
+        elif son_harf.endswith((",", ";", ":")) and len(mevcut) >= 2:
+            ham_gruplar.append(mevcut)
+            mevcut = []
+        elif idx + 1 < len(kelimeler) and (idx + 1) not in sinirlar:
+            # Sonraki kelime soru eki ve ondan sonraki kelimeyle birleşmeyecekse, mevcut grup doluysa şimdiden bölme
+            sonraki_w = kelimeler[idx + 1][0]
+            if _SORU_PARCACIK_RE.match(sonraki_w) and len(mevcut) >= 3 and len(mevcut) > 1:
+                # Son kelimeyi soru ekiyle eşleştirmek için bir sonraki gruba taşı
+                son_kelime = mevcut.pop()
+                ham_gruplar.append(mevcut)
+                mevcut = [son_kelime]
+
+    if mevcut:
+        ham_gruplar.append(mevcut)
+
+    # Tek kelimelik yetim soru ekini bir önceki gruba yapıştır
+    temiz_gruplar = []
+    for g in ham_gruplar:
+        if len(g) == 1 and _SORU_PARCACIK_RE.match(g[0][0]) and temiz_gruplar:
+            temiz_gruplar[-1].extend(g)
+        else:
+            temiz_gruplar.append(g)
+
+    sonuc = []
+    for gi, g in enumerate(temiz_gruplar):
+        bas = round(g[0][1], 3)
+        bit = round(max(bas + 0.08, g[-1][2]), 3)
+        if gi + 1 < len(temiz_gruplar):
+            sonraki_bas = round(temiz_gruplar[gi + 1][0][1], 3)
+            bit = round(max(bas + 0.05, min(bit + 0.12, sonraki_bas)), 3)
+        k_list = []
+        for j, (w, kb, kbit) in enumerate(g):
+            w_bit = round(g[j + 1][1], 3) if j + 1 < len(g) else bit
+            w_bit = round(max(kb + 0.04, w_bit), 3)
+            k_list.append({"w": w, "bas": round(kb, 3), "bit": w_bit})
+        sonuc.append({
+            "metin": " ".join(w for w, _, _ in g),
+            "bas": bas,
+            "bit": bit,
+            "kelimeler": k_list,
+        })
+    return sonuc
+
+
+def altyazi_klipleri(kelimeler, parca=3, sahne_kelime_sayilari=None, altyazi_boyut=52):
+    """Tek kanonik altyazı gruplarından kelime vurgulu HTML klipleri üretir."""
+    gruplar = altyazi_grupla(kelimeler, sahne_kelime_sayilari=sahne_kelime_sayilari, altyazi_boyut=altyazi_boyut, max_kelime=max(3, parca))
     klipler = []
-    for g in range(0, len(kelimeler), parca):
-        grup = kelimeler[g:g + parca]
-        for j, (_, bas, _) in enumerate(grup):
-            k = g + j
-            bit = kelimeler[k + 1][1] if k + 1 < len(kelimeler) else grup[-1][2] + 0.3
-            sozler = " ".join(f"<em>{html.escape(w)}</em>" if i == j else html.escape(w)
-                              for i, (w, _, _) in enumerate(grup))
-            klipler.append(f'<div id="a{k}" class="clip altyazi" data-start="{bas:.3f}" '
-                           f'data-duration="{max(bit - bas, 0.05):.3f}" data-track-index="3"><span>{sozler}</span></div>')
+    k_sayac = 0
+    for grp in gruplar:
+        k_list = grp["kelimeler"]
+        for j, kw in enumerate(k_list):
+            bas = kw["bas"]
+            bit = kw["bit"]
+            sozler = " ".join(f"<em>{html.escape(item['w'])}</em>" if i == j else html.escape(item["w"])
+                              for i, item in enumerate(k_list))
+            klipler.append(
+                f'<div id="a{k_sayac}" class="clip altyazi" data-start="{bas:.3f}" '
+                f'data-duration="{max(bit - bas, 0.04):.3f}" data-track-index="3"><span>{sozler}</span></div>'
+            )
+            k_sayac += 1
     return "\n".join(klipler)
 
 
-def altyazi_srt_yaz(kelimeler, yol):
+def altyazi_srt_yaz(kelimeler, yol, sahne_kelime_sayilari=None, altyazi_boyut=52):
+    """Gömülü altyazı ve prova ile birebir aynı gruplardan SRT yazar."""
     def zaman(sn):
         ms = max(0, round(sn * 1000))
         saat, ms = divmod(ms, 3600000)
@@ -213,26 +363,53 @@ def altyazi_srt_yaz(kelimeler, yol):
         saniye, ms = divmod(ms, 1000)
         return f"{saat:02}:{dakika:02}:{saniye:02},{ms:03}"
 
-    with open(yol, "w", encoding="utf-8") as f:
-        for i in range(0, len(kelimeler), 4):
-            grup = kelimeler[i:i + 4]
-            bas, bit = grup[0][1], max(grup[0][1] + .05, grup[-1][2])
-            if i + 4 < len(kelimeler):
-                bit = max(bas + .001, min(bit, kelimeler[i + 4][1]))
-            f.write(f"{i // 4 + 1}\n{zaman(bas)} --> {zaman(bit)}\n"
-                    + " ".join(w for w, _, _ in grup) + "\n\n")
+    gruplar = altyazi_grupla(kelimeler, sahne_kelime_sayilari=sahne_kelime_sayilari, altyazi_boyut=altyazi_boyut)
+    gecici = yol + ".tmp"
+    with open(gecici, "w", encoding="utf-8") as f:
+        for i, grp in enumerate(gruplar, 1):
+            f.write(f"{i}\n{zaman(grp['bas'])} --> {zaman(grp['bit'])}\n{grp['metin']}\n\n")
+    os.replace(gecici, yol)
 
 
 def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_suresi=None):
     ayar = ayar or {}
     mod = ayar.get("mod", "maskot")
+    altyazi_konum_ad = ayar.get("altyazi_konum", "orta")
+    muzik_seviye = float(ayar["muzik_seviye"]) if ayar.get("muzik_seviye") is not None else 0.10
+    muzik_etkin = bool(muzik_var) and muzik_seviye > 0.0
+
     govde = []
     for i, (sahne, (bas, uz)) in enumerate(zip(sahneler, zamanlar)):
         poz = sahne.get("poz", "anlatiyor")
         klip = sahne.get("_klip") if mod != "maskot" else None
+        blender_maskot = bool(klip) and sahne.get("_klip_motor") == "blender"
+
+        if blender_maskot:
+            if mod == "video":
+                # Saf 'Blender ile üret' modu: 3B karakter sahnenin ana konusu, büyük ve ortada kadrajlanır
+                govde.append(
+                    f'<video id="v{i}" class="clip maskot-blender-ana" src="{html.escape(klip)}" '
+                    f'data-start="{bas:.3f}" data-duration="{uz:.3f}" data-track-index="2" muted playsinline></video>'
+                )
+            else:
+                # Karma mod: bilgi kartı + yardımcı anlatıcı 3B şeffaf maskot (sağ altta veya seçili konumda)
+                kart_veri = sahne.get("kart") or {}
+                kart_parca = kart_html(kart_veri, bas, sahne.get("_gorsel")) if kart_veri.get("tur") else ""
+                konum_sinif = "maskot-blender-orta" if ayar.get("maskot_konum") == "orta" else "maskot-blender-video"
+                govde.append(
+                    f'<div id="s{i}" class="clip sahne blender-sahne" data-start="{bas:.3f}" data-duration="{uz:.3f}" data-track-index="1">'
+                    f'{kart_parca}</div>'
+                    f'<video id="v{i}" class="clip {konum_sinif}" src="{html.escape(klip)}" '
+                    f'data-start="{bas:.3f}" data-duration="{uz:.3f}" data-track-index="2" muted playsinline></video>'
+                )
+            continue
+
         arka = (f'<video id="v{i}" class="clip sahne-klip" src="{html.escape(klip)}" '
                 f'data-start="{bas:.3f}" data-duration="{uz:.3f}" data-track-index="0" muted playsinline></video>'
-                if klip else "")
+                if klip else (
+                    f'<img id="v{i}" class="clip sahne-klip" src="{html.escape(sahne["_ilk_kare_onizleme"])}" alt="Onaylı ilk kare">'
+                    if sahne.get("_ilk_kare_onizleme") else ""
+                ))
         if mod == "video":
             govde.append(arka)
             continue
@@ -244,17 +421,41 @@ def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_
             f'{isik}'
             f'{kart_html(sahne.get("kart", {}), bas, sahne.get("_gorsel"))}'
             f'<div class="maskot" style="--d:{0 if bas else -1}s"><img src="{html.escape(poz_src)}" alt="Maskot"></div></div>')
+
     muzik = (f'<audio id="muzik" src="assets/muzik.wav" data-start="0" data-duration="{sure:.3f}" data-track-index="6" '
-             f'data-volume="{float(ayar.get("muzik_seviye", 0.10)):.2f}"></audio>' if muzik_var else "")
-    zemin, kart, yazi, cizgi, vurgu_r, mavi = TEMALAR[ayar.get("tema", "krem")]
+             f'data-volume="{muzik_seviye:.2f}"></audio>' if muzik_etkin else "")
+    tema_ad = ayar.get("tema", "krem")
+    zemin, kart, yazi, cizgi, vurgu_r, mavi = TEMALAR[tema_ad]
     maskot_sag = mod == "karma" or ayar.get("maskot_konum", "orta") == "sag"
+
+    # Dikey örtüşme koruması: altyazı üstteyse kartı hafif aşağı al, altyazı alttaysa ortadaki maskotu yukarı al
+    kart_ust_pay = "90px" if altyazi_konum_ad == "ust" else "0px"
+    if maskot_sag:
+        maskot_yer = "right:50px; bottom:180px; width:520px; height:520px;" if altyazi_konum_ad == "alt" else "right:50px; bottom:120px; width:560px; height:560px;"
+    else:
+        maskot_yer = "left:50%; translate:-50% 0; bottom:240px; width:700px; height:700px;" if altyazi_konum_ad == "alt" else "left:50%; translate:-50% 0; bottom:150px; width:800px; height:800px;"
+
+    sahne_kelime_sayilari = [len(str(s.get("metin", "")).split()) for s in sahneler]
+    altyazi_boyut_val = int(ayar.get("altyazi_boyut", 52))
+    en_boy_ad = ayar.get("en_boy") if ayar.get("en_boy") in EN_BOY_ORANLARI else "9:16"
+    oran = EN_BOY_ORANLARI[en_boy_ad]
+    altyazi_stil_ad = ayar.get("altyazi_stil") if ayar.get("altyazi_stil") in ALTYAZI_STILLERI else "kutu"
+    marka_yazi = str(ayar.get("marka_yazi") or "").strip()[:48]
+    marka_html = f'<div class="marka-filigran" aria-hidden="true">{html.escape(marka_yazi)}</div>' if marka_yazi else ""
+
     return SABLON.format(
-        sure=f"{sure:.3f}", mod=mod, anlatim_suresi=f"{sure if anlatim_suresi is None else anlatim_suresi:.3f}",
-        sahneler="\n".join(govde), altyazi=altyazi_klipleri(kelimeler), muzik=muzik,
+        sure=f"{sure:.3f}", mod=mod, tema=tema_ad, anlatim_suresi=f"{sure if anlatim_suresi is None else anlatim_suresi:.3f}",
+        sahneler="\n".join(govde),
+        altyazi=altyazi_klipleri(kelimeler, sahne_kelime_sayilari=sahne_kelime_sayilari, altyazi_boyut=altyazi_boyut_val),
+        muzik=muzik,
+        marka=marka_html,
         zemin=zemin, kart=kart, yazi=yazi, cizgi=cizgi, vurgu=vurgu_r, mavi=mavi,
-        altyazi_konum=ALTYAZI_KONUM[ayar.get("altyazi_konum", "orta")], altyazi_boyut=int(ayar.get("altyazi_boyut", 52)),
-        maskot_yer=("right:50px; bottom:120px; width:560px; height:560px;" if maskot_sag
-                    else "left:50%; translate:-50% 0; bottom:150px; width:800px; height:800px;"))
+        kart_ust_pay=kart_ust_pay,
+        altyazi_konum=ALTYAZI_KONUM[altyazi_konum_ad], altyazi_boyut=altyazi_boyut_val,
+        maskot_yer=maskot_yer,
+        w=oran["genislik"], h=oran["yukseklik"], data_res=oran["data_res"],
+        oran_sinif=oran["sinif"], altyazi_stil=altyazi_stil_ad,
+    )
 
 
 def calistir(cmd, **kw):
@@ -264,8 +465,13 @@ def calistir(cmd, **kw):
     satirlar = []
     for satir in p.stdout:
         satirlar.append(satir)
-        if satir.strip() and not satir.lstrip().startswith(("Loading", "Fetching", "\r")) and "%|" not in satir:
+        temiz = satir.strip()
+        if temiz and not satir.lstrip().startswith(("Loading", "Fetching", "\r")) and "%|" not in satir:
             print("   " + satir.rstrip()[:200], flush=True)
+        elif "%|" in satir:
+            m = re.search(r"(\d+)%\|", satir)
+            if m:
+                print(f"   %{m.group(1)}", flush=True)
     if p.wait():
         raise RuntimeError(f"{os.path.basename(cmd[1] if len(cmd) > 1 else cmd[0])} hata verdi:\n{''.join(satirlar)[-2000:]}")
     return "".join(satirlar)
@@ -275,22 +481,23 @@ def _hazirla(senaryo, klasor):
     """Senaryoyu doğrular, pozları assets/ altına kopyalar, HyperFrames proje dosyalarını yazar."""
     sahneler = senaryo["sahneler"]
     assert sahneler and all(s.get("metin", "").strip() for s in sahneler), "Her sahnenin metni olmalı"
-    for s in sahneler:  # sahne içindeki boş satır ses.py'de ayrı parça olur ve zamanlamayı kaydırır
+    for s in sahneler:
         s["metin"] = " ".join(s["metin"].split())
     assert senaryo.get("tema", "krem") in TEMALAR and senaryo.get("altyazi_konum", "orta") in ALTYAZI_KONUM
-    maskot = os.path.join(KOK, senaryo.get("maskot", "maskot"))
     varlik = os.path.join(klasor, "assets")
     os.makedirs(varlik, exist_ok=True)
     mod = senaryo.get("mod", "maskot")
-    for ad in dict.fromkeys(s.get("poz", "anlatiyor") for s in sahneler) if mod != "video" else []:
-        poz = os.path.join(maskot, ad + ".png")
-        if not os.path.isfile(poz):
-            raise FileNotFoundError(f"Poz yok: {poz}")
-        if mod == "karma":
-            with open(os.path.join(varlik, ad + "_seffaf.png"), "wb") as f:
-                f.write(maskot_katmani(poz))
-        else:
-            shutil.copy2(poz, varlik)
+    if mod != "video":
+        maskot = os.path.join(KOK, senaryo.get("maskot", "maskot"))
+        for ad in dict.fromkeys(s.get("poz", "anlatiyor") for s in sahneler):
+            poz = os.path.join(maskot, ad + ".png")
+            if not os.path.isfile(poz):
+                raise FileNotFoundError(f"Poz yok: {poz}")
+            if mod == "karma":
+                with open(os.path.join(varlik, ad + "_seffaf.png"), "wb") as f:
+                    f.write(maskot_katmani(poz))
+            else:
+                shutil.copy2(poz, varlik)
     for ad, icerik in (("meta.json", {"id": "anlatim", "name": "anlatim"}),
                        ("hyperframes.json", {"paths": {"assets": "assets"}})):
         with open(os.path.join(klasor, ad), "w", encoding="utf-8") as f:
@@ -298,28 +505,340 @@ def _hazirla(senaryo, klasor):
     return sahneler, varlik
 
 
-def sahne_kliplerini_hazirla(sahneler, zamanlar, varlik, konu, uretilebilir=True, calistirici=None,
-                            klip_bilgisi=video_bilgisi):
-    """Sessiz sahne kliplerini anlatım süresine uydurur."""
+def klip_parmak_izi_detay(sahne, sure, mod, varsayilan_motor="wan", *, en_boy="9:16", hiz_modu="dengeli"):
+    """Klip önbelleği için hem parmak izi hem de insan-okunur karşılaştırma detayını döndürür."""
+    cozum = sahne_kaynak_coz(sahne, mod, varsayilan_motor)
+    klip_mtime = 0
+    if cozum["klip"] and os.path.isfile(cozum["klip"]):
+        klip_mtime = int(os.path.getmtime(cozum["klip"]))
+    detay = {
+        "kaynak": cozum["kaynak"],
+        "motor": cozum["motor"],
+        "klip": cozum["klip"],
+        "klip_mtime": klip_mtime,
+        "en_boy": en_boy or "9:16",
+        "hiz_modu": hiz_modu or "dengeli",
+        "ilk_kare": sahne.get("ilk_kare", ""),
+        "ilk_kare_motor": sahne.get("ilk_kare_motor", "flux"),
+        "ilk_kare_dosya": sahne.get("ilk_kare_dosya", ""),
+        "hareket": sahne.get("hareket", ""),
+        "video_istemi": sahne.get("video_istemi", ""),
+        "blender_poz": sahne.get("blender_poz") or sahne.get("poz") or "anlatiyor",
+        "blender_hareket": sahne.get("blender_hareket") or "",
+        "blender_kamera": sahne.get("blender_kamera") or "yavas_gecis",
+        "blender_ayar": sahne.get("blender_ayar") or {},
+        "fp_ayar": {
+            k: sahne.get(k)
+            for k in (
+                "fp_sure", "fp_adim", "fp_gs", "fp_tohum", "fp_teacache", "fp_koru_gb", "fp_crf",
+                "ltx_kare", "ltx_fps", "ltx_coz", "ltx_tohum",
+                "wan_kare", "wan_adim", "wan_rehber", "wan_fps", "wan_tohum", "wan_offload",
+                "ik_adim", "ik_rehber", "ik_tohum", "ik_coz", "bulut_sure",
+            )
+            if k in sahne
+        },
+        "sure": round(float(sure), 2) if sure is not None else None,
+    }
+    return _parmak_izi(detay), detay
+
+
+def klip_parmak_izi(sahne, sure, mod, varsayilan_motor="wan", *, en_boy="9:16", hiz_modu="dengeli"):
+    fp, _ = klip_parmak_izi_detay(sahne, sure, mod, varsayilan_motor, en_boy=en_boy, hiz_modu=hiz_modu)
+    return fp
+
+
+def _degisim_gerekcesi(eski, yeni):
+    if not isinstance(eski, dict):
+        return "Sahne ayarları değişti"
+    if eski.get("kaynak") != yeni.get("kaynak") or eski.get("motor") != yeni.get("motor"):
+        return "Sahne motoru değişti"
+    if eski.get("en_boy") != yeni.get("en_boy"):
+        return "En/boy oranı değişti"
+    if eski.get("hiz_modu") != yeni.get("hiz_modu"):
+        return "Hız modu değişti"
+    if eski.get("klip") != yeni.get("klip") or eski.get("klip_mtime") != yeni.get("klip_mtime"):
+        return "Kaynak MP4 değişti"
+    if eski.get("ilk_kare_dosya") != yeni.get("ilk_kare_dosya") or eski.get("ilk_kare_motor") != yeni.get("ilk_kare_motor"):
+        return "İlk kare kaynağı değişti"
+    if eski.get("blender_kamera") != yeni.get("blender_kamera"):
+        return "Blender kamerası değişti"
+    if eski.get("blender_poz") != yeni.get("blender_poz") or eski.get("blender_hareket") != yeni.get("blender_hareket"):
+        return "Blender pozu/hareketi değişti"
+    if (eski.get("ilk_kare") != yeni.get("ilk_kare")
+            or eski.get("hareket") != yeni.get("hareket")
+            or eski.get("video_istemi") != yeni.get("video_istemi")):
+        return "Görsel/hareket tarifi değişti"
+    if eski.get("sure") != yeni.get("sure"):
+        return "Sahne süresi değişti"
+    return "Sahne ayarları değişti"
+
+
+def klip_karari(
+    sahne,
+    sahne_idx,
+    sure,
+    mod,
+    varsayilan_motor,
+    varlik,
+    onbellek,
+    yeniden_dene_sahne=None,
+    klip_bilgisi=video_bilgisi,
+    en_boy="9:16",
+    hiz_modu="dengeli",
+):
+    """Planlayıcı ve üreticinin ortak kullandığı tek klip yeniden kullanım kararı."""
+    cozum = sahne_kaynak_coz(sahne, mod, varsayilan_motor)
+    if yeniden_dene_sahne is not None and int(yeniden_dene_sahne) == (sahne_idx + 1):
+        fp, detay = klip_parmak_izi_detay(sahne, sure, mod, varsayilan_motor, en_boy=en_boy, hiz_modu=hiz_modu)
+        return {"tekrar_kullan": False, "belirsiz": False, "gerekce": "Yeniden deneme istendi", "fp": fp, "detay": detay, "cozum": cozum}
+
+    if sure is None:
+        fp, detay = klip_parmak_izi_detay(sahne, None, mod, varsayilan_motor, en_boy=en_boy, hiz_modu=hiz_modu)
+        return {"tekrar_kullan": False, "belirsiz": True, "gerekce": "Ses süresi ölçülünce kesinleşecek", "fp": fp, "detay": detay, "cozum": cozum}
+
+    fp, detay = klip_parmak_izi_detay(sahne, sure, mod, varsayilan_motor, en_boy=en_boy, hiz_modu=hiz_modu)
+    uzanti = ".webm" if cozum["motor"] == "blender" else ".mp4"
+    hedef_klip = os.path.join(varlik, f"klip_{sahne_idx}{uzanti}") if varlik else ""
+    if hedef_klip and not os.path.isfile(hedef_klip) and uzanti == ".webm":
+        eski_mp4 = os.path.join(varlik, f"klip_{sahne_idx}.mp4")
+        if os.path.isfile(eski_mp4):
+            hedef_klip = eski_mp4
+    kayit = (onbellek or {}).get("klip", {}).get(str(sahne_idx))
+    kayit_fp = kayit.get("fp") if isinstance(kayit, dict) else kayit
+    kayit_detay = kayit.get("detay") if isinstance(kayit, dict) else None
+
+    if not kayit_fp or not hedef_klip or not os.path.isfile(hedef_klip) or os.path.getsize(hedef_klip) <= 1024:
+        return {"tekrar_kullan": False, "belirsiz": False, "gerekce": "Henüz üretilmedi", "fp": fp, "detay": detay, "cozum": cozum}
+
+    if kayit_fp != fp:
+        return {"tekrar_kullan": False, "belirsiz": False, "gerekce": _degisim_gerekcesi(kayit_detay, detay), "fp": fp, "detay": detay, "cozum": cozum}
+
+    try:
+        bilgi = klip_bilgisi(hedef_klip)
+        if not bilgi.get("video_var") or not bilgi.get("sure_sn"):
+            return {"tekrar_kullan": False, "belirsiz": False, "gerekce": "Kayıtlı klip bozuk/eksik", "fp": fp, "detay": detay, "cozum": cozum}
+    except Exception:
+        return {"tekrar_kullan": False, "belirsiz": False, "gerekce": "Kayıtlı klip doğrulanamadı", "fp": fp, "detay": detay, "cozum": cozum}
+
+    return {"tekrar_kullan": True, "belirsiz": False, "gerekce": "Onaylı klip kullanılacak", "fp": fp, "detay": detay, "cozum": cozum}
+
+
+_NVENC_VAR = None
+
+
+def _nvenc_var_mi():
+    global _NVENC_VAR
+    if _NVENC_VAR is None:
+        try:
+            p = subprocess.run([ffmpeg_yolu(), "-hide_banner", "-encoders"],
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=5)
+            _NVENC_VAR = "h264_nvenc" in p.stdout
+        except Exception:
+            _NVENC_VAR = False
+    return _NVENC_VAR
+
+
+def _video_kodek_bayraklari():
+    if _nvenc_var_mi():
+        return ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "21", "-pix_fmt", "yuv420p"]
+    return ["-c:v", "libx264", "-preset", "veryfast", "-g", "30", "-pix_fmt", "yuv420p"]
+
+
+def sahne_kliplerini_hazirla(
+    sahneler,
+    zamanlar,
+    varlik,
+    konu,
+    uretilebilir=True,
+    calistirici=None,
+    klip_bilgisi=video_bilgisi,
+    mod="video",
+    varsayilan_motor="wan",
+    onbellek=None,
+    klasor=None,
+    yeniden_dene_sahne=None,
+    hiz_modu="dengeli",
+    en_boy="9:16",
+):
+    """Sessiz sahne kliplerini anlatım süresine uydurur; tek klip_karari mekanizmasıyla önbelleği yönetir."""
     calis = calistirici or calistir
     moduller = os.path.join(KOK, "uretim")
+    onbellek_klip = (onbellek or {}).setdefault("klip", {})
+    oran = EN_BOY_ORANLARI.get(en_boy, EN_BOY_ORANLARI["9:16"])
+    hedef_w, hedef_h = oran["genislik"], oran["yukseklik"]
+
     for i, (sahne, (_, sure)) in enumerate(zip(sahneler, zamanlar)):
-        kaynak = sahne.get("klip")
+        karar = klip_karari(
+            sahne, i, sure, mod, varsayilan_motor, varlik, onbellek,
+            yeniden_dene_sahne=yeniden_dene_sahne, klip_bilgisi=klip_bilgisi,
+            en_boy=en_boy, hiz_modu=hiz_modu,
+        )
+        cozum = karar["cozum"]
+        seffaf_blender = cozum["motor"] == "blender"
+        ad = f"klip_{i}.webm" if seffaf_blender else f"klip_{i}.mp4"
+        hedef_klip = os.path.join(varlik, ad)
+
+        if karar["tekrar_kullan"]:
+            if not os.path.isfile(hedef_klip) and seffaf_blender and os.path.isfile(os.path.join(varlik, f"klip_{i}.mp4")):
+                ad = f"klip_{i}.mp4"
+                hedef_klip = os.path.join(varlik, ad)
+            sahne["_klip"] = f"assets/{ad}"
+            sahne["_klip_motor"] = cozum["motor"] or "mp4"
+            print(f"Klip {i+1}/{len(sahneler)}: önbellekten tekrar kullanılıyor ({cozum['etiket']})", flush=True)
+            _durum_yaz("asama_sonuc", asama=f"klip_{i+1}", durum="onbellek", sahne=i + 1,
+                       motor=cozum["motor"] or "mp4", gerekce=karar["gerekce"])
+            _durum_yaz("klip_hazir", sahne=i + 1, toplam=len(sahneler),
+                       motor=cozum["motor"] or "mp4", dosya=os.path.abspath(hedef_klip), onbellek=True)
+            continue
+
+        kaynak = cozum["klip"] or None
         if kaynak or uretilebilir:
             print(f"Klip {i+1}/{len(sahneler)} hazırlanıyor…", flush=True)
         if not kaynak:
             if not uretilebilir:
                 continue
-            istem = sahne.get("video_istemi") or f"{konu}. {sahne['metin']}"
-            print(f"Klip {i+1}/{len(sahneler)}: görsel çiziliyor (FLUX)…", flush=True)
+            motor = cozum["motor"]
+            t_klip = time.time()
+            print(f"Klip {i+1}/{len(sahneler)}: {motor} hazırlanıyor…", flush=True)
             resim = os.path.join(varlik, f"klip_{i}_referans.png")
-            kaynak = os.path.join(varlik, f"klip_{i}_kaynak.mp4")
-            calis([TTS_PY, os.path.join(moduller, "gorsel.py"), "--istem", istem + ", no text",
-                   "--cikti", resim, "--genislik", "432", "--yukseklik", "768"])
-            print(f"Klip {i+1}/{len(sahneler)}: hareket üretiliyor (Wan)…", flush=True)
-            calis([TTS_PY, os.path.join(moduller, "video.py"), "--resim", resim,
-                   "--istem", "Subtle natural camera movement, preserve the subject and composition.",
-                   "--cikti", kaynak, "--kare", "49", "--adim", "20"])
+            kaynak = os.path.join(varlik, f"klip_{i}_kaynak.webm" if seffaf_blender else f"klip_{i}_kaynak.mp4")
+
+            if motor == "blender":
+                _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="blender",
+                           aciklama=f"{i+1}. sahne Blender 3B Stüdyo ile render ediliyor")
+                from uretim.ek_motor import blender_uret
+                b_kw = {}
+                if sahne.get("blender_ayar"):
+                    b_kw["ayar"] = sahne["blender_ayar"]
+                if sahne.get("_maskot"):
+                    b_kw["maskot_klasor"] = sahne["_maskot"]
+                blender_uret(
+                    calis, kaynak, sure,
+                    sahne.get("blender_poz") or sahne.get("poz"),
+                    ffmpeg_yolu(),
+                    hareket=sahne.get("blender_hareket"),
+                    kamera=sahne.get("blender_kamera"),
+                    **b_kw,
+                )
+            elif motor in __import__("uretim.bulut_motor", fromlist=["BULUT_MOTORLAR"]).BULUT_MOTORLAR:
+                from uretim.bulut_motor import bulut_video_uret
+                _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor=motor,
+                           aciklama=f"{i+1}. sahne bulutta üretiliyor ({cozum['etiket']})")
+                onayli_kare = str(sahne.get("ilk_kare_dosya") or "").strip()
+                gorsel_arg = onayli_kare if (onayli_kare and os.path.isfile(onayli_kare) and os.path.getsize(onayli_kare) > 1024) else None
+                bulut_istem = (sahne.get("video_istemi") or f"{sahne.get('ilk_kare', '')}. {sahne.get('hareket', '')}".strip(". ") or f"{konu}. {sahne['metin']}").strip()
+                bulut_sure = float(sahne.get("bulut_sure") or sure)
+                bulut_video_uret(
+                    motor,
+                    bulut_istem,
+                    kaynak,
+                    gorsel_yol=gorsel_arg,
+                    sure_sn=bulut_sure,
+                    en_boy=sahne.get("_en_boy") or "9:16",
+                    log_cb=lambda m: print(m, flush=True),
+                )
+            else:
+                ilk_kare_istem = (sahne.get("ilk_kare") or sahne.get("video_istemi") or f"{konu}. {sahne['metin']}").strip()
+                hareket_istem = (sahne.get("hareket") or sahne.get("video_istemi") or ilk_kare_istem).strip()
+                onayli_kare = str(sahne.get("ilk_kare_dosya") or "").strip()
+                ilk_kare_motor = sahne.get("ilk_kare_motor") or "flux"
+                ik_coz = str(sahne.get("ik_coz") or "")
+                ik_varsayilan = (
+                    {"9:16": (576, 1024), "16:9": (1024, 576), "1:1": (768, 768)}
+                    if ilk_kare_motor == "longcat"
+                    else {"9:16": (432, 768), "16:9": (768, 432), "1:1": (640, 640)}
+                ).get(en_boy, (576, 1024) if ilk_kare_motor == "longcat" else (432, 768))
+                try:
+                    ik_w, ik_h = (int(x) for x in ik_coz.split("x")) if "x" in ik_coz else ik_varsayilan
+                except (ValueError, TypeError):
+                    ik_w, ik_h = ik_varsayilan
+                if onayli_kare and os.path.isfile(onayli_kare) and os.path.getsize(onayli_kare) > 1024:
+                    shutil.copyfile(onayli_kare, resim)
+                    _durum_yaz("asama_sonuc", asama=f"gorsel_{i+1}", durum="onbellek", sahne=i + 1,
+                               motor=ilk_kare_motor, gerekce="Onaylı ilk kare kullanılacak")
+                elif ilk_kare_motor == "longcat":
+                    _durum_yaz("asama", asama=f"gorsel_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="longcat",
+                               aciklama=f"{i+1}. sahne için ilk kare üretiliyor (LongCat-Image-Dev)")
+                    from uretim.ek_motor import longcat_gorsel_uret
+                    longcat_gorsel_uret(
+                        calis, ilk_kare_istem + ", no text", resim,
+                        genislik=ik_w, yukseklik=ik_h,
+                        adim=int(sahne.get("ik_adim") or 20),
+                        rehber=float(sahne.get("ik_rehber") if sahne.get("ik_rehber") is not None else 4.5),
+                        tohum=int(sahne.get("ik_tohum") if sahne.get("ik_tohum") is not None else 42),
+                    )
+                    _durum_yaz("asama_sonuc", asama=f"gorsel_{i+1}", durum="tamamlandi", sahne=i + 1, motor="longcat")
+                elif ilk_kare_motor == "yukle":
+                    raise RuntimeError(f"{i+1}. sahne için yüklenmiş ilk kare dosyası bulunamadı.")
+                else:
+                    _durum_yaz("asama", asama=f"gorsel_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="flux",
+                               aciklama=f"{i+1}. sahne için ilk kare üretiliyor (FLUX)")
+                    calis([
+                        TTS_PY, os.path.join(moduller, "gorsel.py"), "--istem", ilk_kare_istem + ", no text",
+                        "--cikti", resim, "--genislik", str(ik_w), "--yukseklik", str(ik_h),
+                        "--adim", str(int(sahne.get("ik_adim") or 4)),
+                        "--rehber", str(float(sahne.get("ik_rehber") if sahne.get("ik_rehber") is not None else 1.0)),
+                        "--tohum", str(int(sahne.get("ik_tohum") if sahne.get("ik_tohum") is not None else -1)),
+                    ])
+                    _durum_yaz("asama_sonuc", asama=f"gorsel_{i+1}", durum="tamamlandi", sahne=i + 1, motor="flux")
+
+                if motor == "ltx":
+                    _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="ltx",
+                               aciklama=f"{i+1}. sahne hareketlendiriliyor (LTX-Video 2B)")
+                    from uretim.ek_motor import ltx_uret
+                    ltx_vars = {"9:16": (288, 512), "16:9": (512, 288), "1:1": (512, 512)}.get(en_boy, (288, 512))
+                    ltx_coz = str(sahne.get("ltx_coz") or "")
+                    try:
+                        lw, lh = (int(x) for x in ltx_coz.split("x")) if "x" in ltx_coz else ltx_vars
+                    except (ValueError, TypeError):
+                        lw, lh = ltx_vars
+                    ltx_uret(
+                        calis, resim, hareket_istem, kaynak,
+                        genislik=lw, yukseklik=lh,
+                        kare=int(sahne.get("ltx_kare") or 49),
+                        fps=int(sahne.get("ltx_fps") or 24),
+                        tohum=int(sahne.get("ltx_tohum") if sahne.get("ltx_tohum") is not None else 42),
+                    )
+                elif motor == "framepack":
+                    _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="framepack",
+                               aciklama=f"{i+1}. sahne hareketlendiriliyor (FramePack)")
+                    from uretim.ek_motor import framepack_uret
+                    fp_adim = int(sahne.get("fp_adim") or (16 if hiz_modu == "hizli" else 20))
+                    fp_sure = float(sahne.get("fp_sure") or 1.0)
+                    fp_gs = float(sahne.get("fp_gs") if sahne.get("fp_gs") is not None else 10.0)
+                    fp_tohum = int(sahne.get("fp_tohum") if sahne.get("fp_tohum") is not None else 42)
+                    fp_teacache = bool(sahne.get("fp_teacache", True))
+                    fp_koru_gb = float(sahne.get("fp_koru_gb") if sahne.get("fp_koru_gb") is not None else -1.0)
+                    fp_crf = int(sahne.get("fp_crf") or 18)
+                    framepack_uret(
+                        calis, resim, hareket_istem, kaynak,
+                        sure=fp_sure, adim=fp_adim,
+                        tohum=fp_tohum, gs=fp_gs, teacache=fp_teacache,
+                        bellek_koru_gb=fp_koru_gb, crf=fp_crf,
+                    )
+                elif motor == "wan":
+                    _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="wan",
+                               aciklama=f"{i+1}. sahne hareketlendiriliyor (Wan 2.2)")
+                    print(f"Klip {i+1}/{len(sahneler)}: hareket üretiliyor (Wan)…", flush=True)
+                    wan_kare = str(int(sahne.get("wan_kare") or (33 if hiz_modu == "hizli" else 49)))
+                    wan_adim = str(int(sahne.get("wan_adim") or (12 if hiz_modu == "hizli" else 20)))
+                    wan_rehber = str(float(sahne.get("wan_rehber") if sahne.get("wan_rehber") is not None else 5.0))
+                    wan_fps = str(int(sahne.get("wan_fps") or 24))
+                    wan_tohum = str(int(sahne.get("wan_tohum") if sahne.get("wan_tohum") is not None else -1))
+                    wan_off = "model" if sahne.get("wan_offload") == "model" else "group"
+                    calis([
+                        TTS_PY, os.path.join(moduller, "video.py"), "--resim", resim,
+                        "--istem", hareket_istem, "--cikti", kaynak,
+                        "--kare", wan_kare, "--adim", wan_adim, "--rehber", wan_rehber,
+                        "--fps", wan_fps, "--tohum", wan_tohum, "--offload", wan_off,
+                    ])
+                else:
+                    raise RuntimeError(f"Desteklenmeyen hareket motoru: {motor}")
+            _durum_yaz("olcum", motor=motor, sure_sn=round(time.time() - t_klip, 1), sahne=i + 1)
+        else:
+            _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="mp4",
+                       aciklama=f"{i+1}. sahne için yüklenmiş MP4 hazırlanıyor")
+
         klip_suresi = klip_bilgisi(kaynak)["sure_sn"]
         if not klip_suresi or klip_suresi <= 0:
             raise ValueError(f"{i+1}. sahnenin klip süresi okunamadı.")
@@ -327,28 +846,62 @@ def sahne_kliplerini_hazirla(sahneler, zamanlar, varlik, konu, uretilebilir=True
         dolgu = max(0, sure - klip_suresi * yavaslatma) + .1
         kamera = ""
         if dolgu > .2:
-            # Klip sahneyi doldurmazsa döngü yerine son karede yumuşak kamera yaklaşması.
             kamera = (f",zoompan=z='1+0.07*min(on/{max(1, round(sure * 30))},1)'"
-                      ":x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=1080x1920:fps=30")
-        ad = f"klip_{i}.mp4"
-        calis([ffmpeg_yolu(), "-y", "-loglevel", "error", "-protocol_whitelist", "file", "-i", kaynak,
-               "-t", f"{sure:.3f}", "-map", "0:v:0", "-an",
-               "-vf", (f"setpts={yavaslatma:.6f}*(PTS-STARTPTS),"
-                       "scale=1080:1920:force_original_aspect_ratio=increase:force_divisible_by=2,crop=1080:1920,"
-                       f"setsar=1,fps=30,tpad=stop_mode=clone:stop_duration={dolgu:.3f}{kamera}"),
-               "-c:v", "libx264", "-preset", "veryfast", "-g", "30", "-pix_fmt", "yuv420p", os.path.join(varlik, ad)])
+                      f":x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={hedef_w}x{hedef_h}:fps=30")
+        gecici_klip = hedef_klip + (".tmp.webm" if seffaf_blender else ".tmp.mp4")
+        if seffaf_blender:
+            # Şeffaf arka planlı 512x512 WebM (alfa kanalı korunur, arka plan kutusu yoktur)
+            vf_str = (f"setpts={yavaslatma:.6f}*(PTS-STARTPTS),"
+                      "scale=512:512:force_original_aspect_ratio=increase:force_divisible_by=2,crop=512:512,"
+                      f"setsar=1,fps=30,tpad=stop_mode=clone:stop_duration={dolgu:.3f}")
+            calis([
+                ffmpeg_yolu(), "-y", "-loglevel", "error", "-protocol_whitelist", "file",
+                "-c:v", "libvpx-vp9", "-i", kaynak,
+                "-t", f"{sure:.3f}", "-map", "0:v:0", "-an",
+                "-vf", vf_str,
+                "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "28",
+                "-deadline", "realtime", "-cpu-used", "4", "-auto-alt-ref", "0", gecici_klip,
+            ])
+        else:
+            kodek = _video_kodek_bayraklari() if calistirici is None else ["-c:v", "libx264", "-preset", "veryfast", "-g", "30", "-pix_fmt", "yuv420p"]
+            vf_str = (f"setpts={yavaslatma:.6f}*(PTS-STARTPTS),"
+                      f"scale={hedef_w}:{hedef_h}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={hedef_w}:{hedef_h},"
+                      f"setsar=1,fps=30,tpad=stop_mode=clone:stop_duration={dolgu:.3f}{kamera}")
+            calis([
+                ffmpeg_yolu(), "-y", "-loglevel", "error", "-protocol_whitelist", "file", "-i", kaynak,
+                "-t", f"{sure:.3f}", "-map", "0:v:0", "-an",
+                "-vf", vf_str,
+                *kodek, gecici_klip,
+            ])
+        if os.path.isfile(gecici_klip):
+            dogrulama = klip_bilgisi(gecici_klip)
+            if not dogrulama.get("video_var") or not dogrulama.get("sure_sn"):
+                os.remove(gecici_klip)
+                raise RuntimeError(f"{i+1}. sahnenin üretilen klibi doğrulanamadı.")
+            os.replace(gecici_klip, hedef_klip)
         sahne["_klip"] = f"assets/{ad}"
+        sahne["_klip_motor"] = cozum["motor"] or "mp4"
+        if onbellek is not None:
+            onbellek_klip[str(i)] = {"fp": karar["fp"], "detay": karar["detay"], "dosya": ad}
+            if klasor:
+                _onbellek_kaydet(klasor, onbellek)
+        _durum_yaz("asama_sonuc", asama=f"klip_{i+1}", durum="tamamlandi", sahne=i + 1, motor=cozum["motor"] or "mp4")
+        _durum_yaz("klip_hazir", sahne=i + 1, toplam=len(sahneler),
+                   motor=cozum["motor"] or "mp4", dosya=os.path.abspath(hedef_klip), onbellek=False)
 
 
 def _hf(klasor, *argumanlar):
-    """HyperFrames komutu; panel Node kurulmadan önceki PATH'le açılmış olabilir."""
-    return calistir([NPX, "--yes", HF_SURUM, *argumanlar], cwd=klasor,
-                    env=dict(os.environ, PATH=os.path.dirname(NPX) + os.pathsep + os.environ.get("PATH", "")))
+    """HyperFrames komutu; önce yerel motorlar/hyperframes ikilisini kullanır, yoksa npx'e düşer."""
+    hf_bin = hyperframes_yolu()
+    node_dir = os.path.dirname(NPX) if NPX else ""
+    yol_env = (node_dir + os.pathsep if node_dir else "") + os.environ.get("PATH", "")
+    if hf_bin:
+        return calistir([hf_bin, *argumanlar], cwd=klasor, env=dict(os.environ, PATH=yol_env))
+    return calistir([NPX, "--yes", HF_SURUM, *argumanlar], cwd=klasor, env=dict(os.environ, PATH=yol_env))
 
 
 def onizleme(senaryo, klasor, sahne_sn=3.0):
-    """Ses ve müzik üretmeden hızlı taslak: her sahnenin oturmuş halinden bir kare, tek resimde ızgara (~1 dk).
-    Altyazı kelimeleri sahne içine eşit dağıtılır; FLUX ile çizilecek görsel kartları burada yalnız yazısıyla görünür."""
+    """Ses ve müzik üretmeden hızlı taslak: her sahnenin oturmuş halinden bir kare, tek resimde ızgara (~1 dk)."""
     sahneler, varlik = _hazirla(senaryo, klasor)
     for i, s in enumerate(sahneler):
         istem = s.get("kart", {}).get("istem", "")
@@ -357,7 +910,11 @@ def onizleme(senaryo, klasor, sahne_sn=3.0):
             s["_gorsel"] = f"assets/gorsel_{i}.png"
     zamanlar = [(i * sahne_sn, sahne_sn) for i in range(len(sahneler))]
     if senaryo.get("mod", "maskot") != "maskot":
-        sahne_kliplerini_hazirla(sahneler, zamanlar, varlik, "", uretilebilir=False)
+        sahne_kliplerini_hazirla(
+            sahneler, zamanlar, varlik, "", uretilebilir=False,
+            mod=senaryo.get("mod", "video"), varsayilan_motor=senaryo.get("varsayilan_motor", "wan"),
+            en_boy=senaryo.get("en_boy", "9:16"),
+        )
     kelimeler = []
     for (bas, uz), s in zip(zamanlar, sahneler):
         sozler = s["metin"].split()
@@ -369,7 +926,7 @@ def onizleme(senaryo, klasor, sahne_sn=3.0):
     with open(os.path.join(klasor, "index.html"), "w", encoding="utf-8") as f:
         f.write(html_yaz(sahneler, zamanlar, kelimeler, sure, False, senaryo))
     cikti = os.path.join(klasor, "kareler")
-    anlar = ",".join(f"{bas + uz * 0.8:.2f}" for bas, uz in zamanlar)  # kart animasyonu bitmiş, altyazı ortada
+    anlar = ",".join(f"{bas + uz * 0.8:.2f}" for bas, uz in zamanlar)
     _hf(klasor, "snapshot", "--at", anlar, "--no-end", "--output", cikti)
     sayfa = os.path.join(cikti, "contact-sheet.jpg")
     if not os.path.isfile(sayfa):
@@ -377,84 +934,278 @@ def onizleme(senaryo, klasor, sahne_sn=3.0):
     return sayfa
 
 
-def uret(senaryo, klasor):
+def uret(senaryo, klasor, yeniden_dene_sahne=None):
     sahneler, varlik = _hazirla(senaryo, klasor)
+    onbellek = _onbellek_oku(klasor)
+    mod = senaryo.get("mod", "maskot")
+    varsayilan_motor = senaryo.get("varsayilan_motor", "wan")
 
-    # 0) Görsel kartları: var olan dosya kopyalanır, tarif verilmişse FLUX çizer
+    # 0) Görsel kartları: var olan dosya kopyalanır, tarif verilmişse FLUX çizer (önbellekli)
     for i, s in enumerate(sahneler):
         kart = s.get("kart", {})
         if kart.get("tur") != "gorsel" or not kart.get("istem"):
             continue
         hedef = os.path.join(varlik, f"gorsel_{i}.png")
+        fp = _parmak_izi({"istem": kart["istem"]})
         if os.path.isfile(kart["istem"]):
             shutil.copy2(kart["istem"], hedef)
+        elif onbellek.get("gorsel", {}).get(str(i)) == fp and os.path.isfile(hedef) and os.path.getsize(hedef) > 1024:
+            print(f"0/4 Görsel kartı {i + 1}: önbellekten kullanılıyor", flush=True)
         else:
+            _durum_yaz("asama", asama="gorsel_kart", sahne=i + 1, toplam=len(sahneler), motor="flux",
+                       aciklama=f"{i + 1}. sahnenin görsel kartı çiziliyor (FLUX)")
             print(f"0/4 Görsel kartı {i + 1} (FLUX)...", flush=True)
             calistir([TTS_PY, os.path.join(KOK, "uretim", "gorsel.py"), "--istem", kart["istem"], "--cikti", hedef,
                       "--genislik", "1024", "--yukseklik", "768"])
+            onbellek.setdefault("gorsel", {})[str(i)] = fp
+            _onbellek_kaydet(klasor, onbellek)
+            _durum_yaz("asama_sonuc", asama="gorsel_kart", durum="tamamlandi", sahne=i + 1, motor="flux")
         s["_gorsel"] = f"assets/gorsel_{i}.png"
 
-    # 1) Ses: sahneler boş satırla ayrılır, ses.py her parçayı ayrı üretir ve sürelerini döndürür
+    # 1) Ses: onaylı prova sesleri + önbellekli parça sesleri tekrar kullanılır
     anlatim = os.path.join(varlik, "anlatim.wav")
+    parca_klasor = os.path.join(varlik, "ses_parcalari")
     metin_dosya = os.path.join(klasor, "metin.txt")
     with open(metin_dosya, "w", encoding="utf-8") as f:
         f.write("\n\n".join(s["metin"] for s in sahneler))
-    print("1/4 Seslendirme...", flush=True)
-    cmd = [TTS_PY, os.path.join(KOK, "uretim", "ses.py"), "--metin-dosya", metin_dosya,
-           "--ses", os.path.join(KOK, senaryo["ses"]), "--cikti", anlatim]
-    bilgi = sonuc_oku(calistir(cmd + (["--kontrol"] if senaryo.get("telaffuz_kontrol", True) else [])))
-    assert len(bilgi["parca_sureleri"]) == len(sahneler), "Ses parça sayısı sahne sayısıyla aynı değil"
-    zamanlar, t = [], 0.0
-    for i, uz in enumerate(bilgi["parca_sureleri"]):
-        ek = bilgi["bosluk_sn"] if i < len(sahneler) - 1 else SON_PAY
-        zamanlar.append((t, uz + ek))
-        t += uz + ek
-    sure = t
-    if senaryo.get("mod", "maskot") != "maskot":
-        sahne_kliplerini_hazirla(sahneler, zamanlar, varlik, senaryo.get("konu", ""))
 
-    # 2) Kelime zamanları: Whisper'dan, kelimelerin kendisi senaryodan
+    ses_degeri = senaryo.get("ses")
+    sessiz_mod = (not ses_degeri) or (str(ses_degeri).strip().lower() == "yok")
+
+    if sessiz_mod:
+        _durum_yaz("asama", asama="ses", sahne=1, toplam=len(sahneler), motor="ffmpeg",
+                   aciklama="Anlatıcı sesi kapalı — sahne süreleri hesaplanıyor")
+        print("1/4 Anlatıcı sesi yok (sessiz mod)...", flush=True)
+        parca_sureleri = [round(max(2.5, len(s["metin"].split()) / 2.3), 2) for s in sahneler]
+        bosluk_sn = 0.35
+        zamanlar, t = [], 0.0
+        for i, uz in enumerate(parca_sureleri):
+            ek = bosluk_sn if i < len(sahneler) - 1 else SON_PAY
+            zamanlar.append((t, uz + ek))
+            t += uz + ek
+        sure = t
+        calistir([
+            ffmpeg_yolu(), "-y", "-loglevel", "error",
+            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono",
+            "-t", f"{sure:.3f}", "-c:a", "pcm_s16le", anlatim,
+        ])
+        onbellek["ses_sureleri"] = {str(i): round(uz, 3) for i, (_, uz) in enumerate(zamanlar)}
+        _onbellek_kaydet(klasor, onbellek)
+        _durum_yaz("asama_sonuc", asama="ses", durum="tamamlandi", motor="ffmpeg")
+        _durum_yaz("ses_sureleri", parca_sureleri=parca_sureleri, toplam_sn=round(sure, 2), parca_telaffuz=[])
+        hiz_modu = senaryo.get("hiz_modu", "dengeli")
+    else:
+        ses_kaynak = os.path.join(KOK, ses_degeri) if not os.path.isabs(ses_degeri) else ses_degeri
+        onayli_harita = {}
+        ses_fp_harita = {}
+        for i, s in enumerate(sahneler):
+            fp = _parmak_izi({"metin": s["metin"], "ses": ses_kaynak})
+            ses_fp_harita[str(i)] = fp
+            # Kullanıcının provada onayladığı kayıt varsa ve parmak izi uyuyorsa onu kullan
+            if s.get("onayli_ses") and s.get("onayli_ses_fp") == fp and os.path.isfile(s["onayli_ses"]):
+                onayli_harita[str(i)] = s["onayli_ses"]
+            elif onbellek.get("ses", {}).get(str(i)) == fp:
+                p_yol = os.path.join(parca_klasor, f"parca_{i:02d}.wav")
+                if os.path.isfile(p_yol) and os.path.getsize(p_yol) > 44:
+                    onayli_harita[str(i)] = p_yol
+
+        onayli_json = os.path.join(klasor, "onayli_sesler.json")
+        with open(onayli_json, "w", encoding="utf-8") as f:
+            json.dump(onayli_harita, f, ensure_ascii=False)
+
+        _durum_yaz("asama", asama="ses", sahne=1, toplam=len(sahneler), motor="voxcpm",
+                   aciklama="Anlatıcı sesi hazırlanıyor (VoxCPM2)")
+        print("1/4 Seslendirme...", flush=True)
+        t_ses = time.time()
+        hiz_modu = senaryo.get("hiz_modu", "dengeli")
+        ses_adim = "20" if hiz_modu == "hizli" else "24"
+        cmd = [
+            TTS_PY, os.path.join(KOK, "uretim", "ses.py"),
+            "--metin-dosya", metin_dosya,
+            "--ses", ses_kaynak,
+            "--cikti", anlatim,
+            "--adim", ses_adim,
+            "--parca-klasor", parca_klasor,
+            "--onayli-sesler", onayli_json,
+        ]
+        bilgi = sonuc_oku(calistir(cmd + (["--kontrol"] if senaryo.get("telaffuz_kontrol", True) else [])))
+        assert len(bilgi["parca_sureleri"]) == len(sahneler), "Ses parça sayısı sahne sayısıyla aynı değil"
+        onbellek["ses"] = ses_fp_harita
+        onbellek["ses_sureleri"] = {
+            str(i): round(float(uz) + (bilgi["bosluk_sn"] if i < len(sahneler) - 1 else SON_PAY), 3)
+            for i, uz in enumerate(bilgi["parca_sureleri"])
+        }
+        _onbellek_kaydet(klasor, onbellek)
+        ses_durum = "onbellek" if len(onayli_harita) == len(sahneler) else "tamamlandi"
+        _durum_yaz("asama_sonuc", asama="ses", durum=ses_durum, motor="voxcpm")
+        if len(onayli_harita) < len(sahneler):
+            _durum_yaz("olcum", motor="voxcpm", sure_sn=round(time.time() - t_ses, 1), sahne=len(sahneler))
+
+        zamanlar, t = [], 0.0
+        for i, uz in enumerate(bilgi["parca_sureleri"]):
+            ek = bilgi["bosluk_sn"] if i < len(sahneler) - 1 else SON_PAY
+            zamanlar.append((t, uz + ek))
+            t += uz + ek
+        sure = t
+        _durum_yaz("ses_sureleri", parca_sureleri=bilgi["parca_sureleri"], toplam_sn=round(sure, 2),
+                   parca_telaffuz=bilgi.get("parca_telaffuz", []))
+
+        # Ses yüksekliğini YouTube / Shorts standardına (-16 LUFS, tepe -1.5 dBTP) dengele
+        if os.path.isfile(anlatim) and os.path.getsize(anlatim) > 44:
+            norm_tmp = anlatim + ".norm.wav"
+            try:
+                calistir([
+                    ffmpeg_yolu(), "-y", "-loglevel", "error", "-i", anlatim,
+                    "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+                    "-c:a", "pcm_s16le", norm_tmp,
+                ])
+                if os.path.isfile(norm_tmp) and os.path.getsize(norm_tmp) > 44:
+                    os.replace(norm_tmp, anlatim)
+            except Exception:
+                if os.path.isfile(norm_tmp):
+                    os.remove(norm_tmp)
+
+    if mod != "maskot":
+        en_boy_sec = senaryo.get("en_boy") if senaryo.get("en_boy") in EN_BOY_ORANLARI else "9:16"
+        for s in sahneler:
+            s["_en_boy"] = en_boy_sec
+            if senaryo.get("maskot"):
+                s["_maskot"] = senaryo["maskot"]
+        sahne_kliplerini_hazirla(
+            sahneler, zamanlar, varlik, senaryo.get("konu", ""),
+            mod=mod, varsayilan_motor=varsayilan_motor,
+            onbellek=onbellek, klasor=klasor,
+            yeniden_dene_sahne=yeniden_dene_sahne,
+            hiz_modu=hiz_modu,
+            en_boy=en_boy_sec,
+        )
+
+    # 2) Kelime zamanları: ses varsa Whisper'dan, sessiz modda sahne sürelerine eşit dağılım
+    _durum_yaz("asama", asama="altyazi", sahne=len(sahneler), toplam=len(sahneler), motor="whisper",
+               aciklama="Altyazı zamanlaması hazırlanıyor")
     print("2/4 Altyazı zamanları...", flush=True)
-    from uretim.montaj import kelime_zamanlari
-    kelimeler = hizala(kelime_zamanlari(anlatim), " ".join(s["metin"] for s in sahneler))
-    altyazi_srt_yaz(kelimeler, os.path.join(klasor, "altyazi.srt"))
+    if sessiz_mod:
+        kelimeler = []
+        for (bas, uz), s in zip(zamanlar, sahneler):
+            sozler = s["metin"].split()
+            adim = max(0.05, (uz - 0.35) / max(1, len(sozler)))
+            kelimeler += [(w, bas + k * adim, bas + (k + 1) * adim) for k, w in enumerate(sozler)]
+    else:
+        from uretim.montaj import kelime_zamanlari
+        kelimeler = hizala(kelime_zamanlari(anlatim), " ".join(s["metin"] for s in sahneler))
+    sahne_kelime_sayilari = [len(s["metin"].split()) for s in sahneler]
+    altyazi_gruplari = altyazi_grupla(
+        kelimeler,
+        sahne_kelime_sayilari=sahne_kelime_sayilari,
+        altyazi_boyut=int(senaryo.get("altyazi_boyut", 52)),
+    )
+    altyazi_srt_yaz(altyazi_gruplari, os.path.join(klasor, "altyazi.srt"))
+    _durum_yaz("asama_sonuc", asama="altyazi", durum="tamamlandi", motor="whisper")
 
-    # 3) Müzik (opsiyonel)
+    # 3) Müzik (opsiyonel — muzik_seviye == 0 ise müzik eklenmez)
+    muzik_seviye = float(senaryo["muzik_seviye"]) if senaryo.get("muzik_seviye") is not None else 0.10
     muzik_var = False
-    if senaryo.get("muzik"):
-        # video süresince döngüye al: kısa müzik videonun ortasında bitmesin
-        calistir([ffmpeg_yolu(), "-y", "-loglevel", "error", "-stream_loop", "-1", "-i",
-                  os.path.join(KOK, senaryo["muzik"]), "-t", f"{sure:.2f}", os.path.join(varlik, "muzik.wav")])
-        muzik_var = True
-    elif senaryo.get("muzik_tarifi"):
-        print("3/4 Fon müziği...", flush=True)
-        calistir([ACE_PY, os.path.join(KOK, "uretim", "muzik.py"), senaryo["muzik_tarifi"], str(round(sure + 1)),
-                  os.path.join(varlik, "muzik.wav")])
-        muzik_var = True
+    if muzik_seviye > 0.0:
+        muzik_hedef = os.path.join(varlik, "muzik.wav")
+        muzik_fp = _parmak_izi({
+            "muzik": senaryo.get("muzik") or "",
+            "muzik_tarifi": senaryo.get("muzik_tarifi") or "",
+            "sure": round(sure, 1),
+        })
+        if (senaryo.get("muzik") or senaryo.get("muzik_tarifi")) and onbellek.get("muzik", {}).get("fp") == muzik_fp and os.path.isfile(muzik_hedef) and os.path.getsize(muzik_hedef) > 44:
+            muzik_var = True
+            _durum_yaz("asama_sonuc", asama="muzik", durum="onbellek", motor="ffmpeg")
+        elif senaryo.get("muzik"):
+            _durum_yaz("asama", asama="muzik", sahne=len(sahneler), toplam=len(sahneler), motor="ffmpeg",
+                       aciklama="Fon müziği hazırlanıyor")
+            muzik_tmp = muzik_hedef + ".tmp.wav"
+            calistir([ffmpeg_yolu(), "-y", "-loglevel", "error", "-stream_loop", "-1", "-i",
+                      os.path.join(KOK, senaryo["muzik"]), "-t", f"{sure:.2f}", muzik_tmp])
+            os.replace(muzik_tmp, muzik_hedef)
+            onbellek["muzik"] = {"fp": muzik_fp}
+            _onbellek_kaydet(klasor, onbellek)
+            muzik_var = True
+            _durum_yaz("asama_sonuc", asama="muzik", durum="tamamlandi", motor="ffmpeg")
+        elif senaryo.get("muzik_tarifi"):
+            _durum_yaz("asama", asama="muzik", sahne=len(sahneler), toplam=len(sahneler), motor="acestep",
+                       aciklama="Fon müziği üretiliyor (ACE-Step)")
+            print("3/4 Fon müziği...", flush=True)
+            calistir([ACE_PY, os.path.join(KOK, "uretim", "muzik.py"), senaryo["muzik_tarifi"], str(round(sure + 1)),
+                      muzik_hedef])
+            onbellek["muzik"] = {"fp": muzik_fp}
+            _onbellek_kaydet(klasor, onbellek)
+            muzik_var = True
+            _durum_yaz("asama_sonuc", asama="muzik", durum="tamamlandi", motor="acestep")
+    else:
+        print("3/4 Müzik seviyesi 0 — fon müziği eklenmiyor.", flush=True)
+
+    # 3b) Otomatik ses ducking + yumuşak giriş/çıkış (sessiz modda yalnız fade uygulanır)
+    ducking_acik = bool(senaryo.get("ducking", True)) and not sessiz_mod
+    if muzik_var and os.path.isfile(os.path.join(varlik, "muzik.wav")) and os.path.isfile(anlatim):
+        muzik_hedef = os.path.join(varlik, "muzik.wav")
+        duck_tmp = muzik_hedef + ".duck.wav"
+        fade_out_bas = max(0.0, round(sure - 1.2, 2))
+        fade_out_uz = min(1.2, max(0.2, round(sure * 0.25, 2)))
+        try:
+            if ducking_acik:
+                calistir([
+                    ffmpeg_yolu(), "-y", "-loglevel", "error",
+                    "-i", muzik_hedef, "-i", anlatim,
+                    "-filter_complex",
+                    f"[0:a][1:a]sidechaincompress=threshold=0.03:ratio=4:attack=35:release=320,"
+                    f"afade=t=in:st=0:d=0.6,afade=t=out:st={fade_out_bas:.2f}:d={fade_out_uz:.2f}[m]",
+                    "-map", "[m]", "-t", f"{sure:.3f}", "-c:a", "pcm_s16le", duck_tmp,
+                ])
+            else:
+                calistir([
+                    ffmpeg_yolu(), "-y", "-loglevel", "error", "-i", muzik_hedef,
+                    "-af", f"afade=t=in:st=0:d=0.6,afade=t=out:st={fade_out_bas:.2f}:d={fade_out_uz:.2f}",
+                    "-t", f"{sure:.3f}", "-c:a", "pcm_s16le", duck_tmp,
+                ])
+            if os.path.isfile(duck_tmp) and os.path.getsize(duck_tmp) > 44:
+                os.replace(duck_tmp, muzik_hedef)
+        except Exception:
+            if os.path.isfile(duck_tmp):
+                os.remove(duck_tmp)
 
     # 4) HTML + render
+    _durum_yaz("asama", asama="montaj", sahne=len(sahneler), toplam=len(sahneler), motor="hyperframes",
+               aciklama="Son montaj ve video kaydı yapılıyor")
     print("4/4 Animasyon çiziliyor...", flush=True)
     with open(os.path.join(klasor, "index.html"), "w", encoding="utf-8") as f:
-        f.write(html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, senaryo, anlatim_suresi=sure - SON_PAY))
+        f.write(html_yaz(sahneler, zamanlar, altyazi_gruplari, sure, muzik_var, senaryo, anlatim_suresi=sure - SON_PAY))
     video = os.path.join(klasor, "video.mp4")
-    _hf(klasor, "render", "--output", video, "--fps", "30", "--quiet")
+    gecici_video = os.path.join(klasor, "video.tmp.mp4")
+    t_montaj = time.time()
+    fps = str(int(senaryo.get("fps") or 30))
+    _hf(klasor, "render", "--output", gecici_video, "--fps", fps, "--quiet")
+    os.replace(gecici_video, video)
+    _durum_yaz("asama_sonuc", asama="montaj", durum="tamamlandi", motor="hyperframes")
+    _durum_yaz("olcum", motor="montaj", sure_sn=round(time.time() - t_montaj, 1), sahne=len(sahneler))
     print("Video hazır:", video, flush=True)
     return video
 
 
 SABLON = """<!doctype html>
-<html lang="tr" data-resolution="portrait">
+<html lang="tr" data-resolution="{data_res}">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=1080, height=1920">
+<meta charset="UTF-8"><meta name="viewport" content="width={w}, height={h}">
 <style>
-:root {{ --zemin:{zemin}; --kart:{kart}; --yazi:{yazi}; --cizgi:{cizgi}; --kirmizi:{vurgu}; --mavi:{mavi}; }}
+:root {{ --zemin:{zemin}; --kart:{kart}; --yazi:{yazi}; --cizgi:{cizgi}; --kirmizi:{vurgu}; --mavi:{mavi}; --kart-ust-pay:{kart_ust_pay}; }}
 * {{ margin:0; padding:0; box-sizing:border-box; }}
-html, body {{ width:1080px; height:1920px; overflow:hidden; background:var(--zemin);
-  font-family:"Segoe UI", Arial, sans-serif; color:var(--yazi); }}
-#root {{ position:relative; width:1080px; height:1920px; }}
+html, body {{ width:{w}px; height:{h}px; overflow:hidden; background:var(--zemin);
+  font-family:"Segoe UI Variable", "Segoe UI", Arial, sans-serif; color:var(--yazi); }}
+#root {{ position:relative; width:{w}px; height:{h}px;
+  background:radial-gradient(circle at 20% 15%, rgba(255,255,255,.16), transparent 45%),
+             radial-gradient(circle at 82% 80%, rgba(44,230,200,.14), transparent 48%), var(--zemin); }}
+.video-ilerleme {{ position:absolute; top:0; left:0; right:0; height:10px; z-index:9; background:rgba(127,127,127,.22); }}
+.video-ilerleme i {{ display:block; height:100%; width:0; background:linear-gradient(90deg, var(--mavi), var(--kirmizi));
+  animation:video-dol {sure}s linear forwards; }}
+@keyframes video-dol {{ from {{ width:0%; }} to {{ width:100%; }} }}
+@keyframes altyazi-pop {{ from {{ opacity:0; transform:translateY(10px) scale(.94); }} to {{ opacity:1; transform:none; }} }}
 .clip {{ position:absolute; inset:0; }}
 .sahne-klip {{ width:100%; height:100%; object-fit:cover; }}
-.sahne-isik {{ pointer-events:none; background:linear-gradient(180deg, #02061178, transparent 35%, transparent 65%, #02061182); }}
+.sahne-isik {{ pointer-events:none; background:linear-gradient(180deg, rgba(4,9,20,.64) 0%, transparent 32%, transparent 62%, rgba(4,9,20,.72) 100%); }}
 em {{ font-style:normal; color:var(--kirmizi); }}
 
 @keyframes gir {{ from {{ opacity:0; transform:translateY(40px) scale(.92); }} to {{ opacity:1; transform:none; }} }}
@@ -465,14 +1216,14 @@ em {{ font-style:normal; color:var(--kirmizi); }}
 @keyframes dol {{ from {{ width:0; }} to {{ width:var(--y); }} }}
 @keyframes vurgu-cizgisi {{ from {{ transform:scaleY(0); }} to {{ transform:scaleY(1); }} }}
 
-.kart {{ position:absolute; left:50%; top:330px; transform-origin:center; translate:-50% 0;
+.kart {{ position:absolute; left:50%; top:calc(330px + var(--kart-ust-pay)); transform-origin:center; translate:-50% 0;
   max-width:900px; overflow-wrap:anywhere;
   animation:gir .5s cubic-bezier(.2,.9,.3,1.2) var(--d) both; }}
 .baslik, .sayi, .liste, .adimlar, .vurgu, .kars .taraf, .ilerleme, .alinti, .gorsel, .kutu {{ background:var(--kart);
   border:6px solid var(--cizgi); border-radius:34px; box-shadow:0 12px 0 var(--cizgi); }}
-.baslik {{ top:300px; width:max-content; padding:34px 50px; font-size:var(--baslik-boyutu);
+.baslik {{ top:calc(300px + var(--kart-ust-pay)); width:max-content; padding:34px 50px; font-size:var(--baslik-boyutu);
   font-weight:800; line-height:1.1; text-align:center; text-wrap:balance; }}
-.sayi {{ width:860px; padding:40px 48px 48px; text-align:center; top:250px; }}
+.sayi {{ width:860px; padding:40px 48px 48px; text-align:center; top:calc(250px + var(--kart-ust-pay)); }}
 .pencere {{ display:flex; gap:12px; margin-bottom:18px; }}
 .pencere i {{ width:22px; height:22px; border-radius:50%; background:#E5534B; }}
 .pencere i:nth-child(2) {{ background:#E8B339; }} .pencere i:nth-child(3) {{ background:#4CAF50; }}
@@ -481,7 +1232,7 @@ em {{ font-style:normal; color:var(--kirmizi); }}
 .rozet {{ display:inline-block; margin-top:28px; padding:16px 40px; border-radius:22px; background:var(--kirmizi);
   color:#fff; font-size:58px; font-weight:800; animation:zipla .45s ease-out var(--d) both; }}
 .rozet em {{ color:#fff; }}
-.komut {{ top:420px; display:flex; gap:20px; align-items:center; }}
+.komut {{ top:calc(420px + var(--kart-ust-pay)); display:flex; gap:20px; align-items:center; }}
 .kutu {{ width:760px; height:130px; display:flex; align-items:center; padding:0 40px; border-radius:30px;
   font-family:Consolas, monospace; font-size:var(--komut-boyutu, 56px); }}
 .yaz {{ display:inline-block; overflow:hidden; white-space:nowrap; width:0; flex:none;
@@ -489,12 +1240,12 @@ em {{ font-style:normal; color:var(--kirmizi); }}
 .imlec {{ width:5px; height:64px; background:var(--yazi); margin-left:6px; animation:yanip 1s steps(1) infinite; }}
 .gonder {{ width:130px; height:130px; border-radius:50%; background:var(--mavi); color:#fff; font-size:72px;
   font-weight:900; display:flex; align-items:center; justify-content:center; box-shadow:0 10px 0 var(--cizgi); }}
-.liste {{ width:880px; top:230px; padding:44px 54px; }}
+.liste {{ width:880px; top:calc(230px + var(--kart-ust-pay)); padding:44px 54px; }}
 .liste h2 {{ font-size:66px; font-weight:900; margin-bottom:20px; }}
 .liste li {{ list-style:none; font-size:50px; font-weight:600; padding:12px 0 12px 64px; position:relative;
   animation:gir .4s ease-out var(--d) both; }}
 .liste li::before {{ content:"✓"; position:absolute; left:0; color:var(--mavi); font-weight:900; }}
-.adimlar {{ width:880px; top:190px; padding:24px 38px; }}
+.adimlar {{ width:880px; top:calc(190px + var(--kart-ust-pay)); padding:24px 38px; }}
 .adimlar h2, .adimlar li span, .vurgu-ust, .vurgu p {{
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }}
 .adimlar h2 {{ font-size:46px; line-height:1.08; margin-bottom:12px; }}
@@ -505,54 +1256,111 @@ em {{ font-style:normal; color:var(--kirmizi); }}
 .adimlar li::before {{ content:counter(adim); display:grid; place-items:center; width:46px; height:46px;
   border:3px solid var(--mavi); border-radius:50%; color:var(--yazi); font-weight:800; }}
 .adim-devam {{ margin:8px 0 0 70px; font-size:22px; font-weight:700; }}
-.vurgu {{ width:880px; top:260px; padding:42px 52px 42px 76px; }}
+.vurgu {{ width:880px; top:calc(260px + var(--kart-ust-pay)); padding:42px 52px 42px 76px; }}
 .vurgu::before {{ content:""; position:absolute; inset:34px auto 34px 28px; width:12px;
   background:var(--kirmizi); border-radius:12px; transform-origin:top;
   animation:vurgu-cizgisi .45s ease-out var(--vurgu-d) both; }}
 .vurgu-ust {{ font-size:36px; font-weight:750; line-height:1.1; margin-bottom:14px; }}
 .vurgu p {{ font-size:66px; font-weight:850; line-height:1.12; -webkit-line-clamp:4; }}
-.kars {{ top:300px; display:flex; align-items:center; gap:26px; }}
+.kars {{ top:calc(300px + var(--kart-ust-pay)); display:flex; align-items:center; gap:26px; }}
 .kars .taraf {{ width:380px; min-width:0; padding:36px 24px; text-align:center; }}
 .kars .sag {{ animation:zipla .45s ease-out var(--d) both; border-color:var(--kirmizi); }}
 .kars small {{ display:block; font-size:42px; font-weight:700; opacity:.75; }}
 .kars b {{ display:block; font-size:66px; font-weight:900; margin-top:8px; }}
 .kars .sag b {{ color:var(--kirmizi); }}
 .kars .ok {{ font-size:90px; font-weight:900; color:var(--mavi); }}
-.ilerleme {{ width:880px; top:340px; padding:44px 54px; }}
+.ilerleme {{ width:880px; top:calc(340px + var(--kart-ust-pay)); padding:44px 54px; }}
 .ilerleme .etiket {{ display:flex; justify-content:space-between; font-size:56px; font-weight:800; margin-bottom:28px; }}
 .ilerleme .etiket b {{ color:var(--kirmizi); }}
 .cubuk {{ height:70px; border-radius:35px; background:rgba(127,127,127,.2); overflow:hidden; }}
 .cubuk i {{ display:block; height:100%; background:var(--mavi); border-radius:35px; animation:dol 1.2s ease-out .5s both; }}
-.alinti {{ width:880px; top:260px; padding:50px 60px 54px; }}
+.alinti {{ width:880px; top:calc(260px + var(--kart-ust-pay)); padding:50px 60px 54px; }}
 .alinti .tirnak {{ display:block; font-size:160px; line-height:.6; color:var(--kirmizi); font-family:Georgia, serif; }}
 .alinti p {{ font-size:58px; font-weight:700; line-height:1.25; }}
 .alinti cite {{ display:block; margin-top:26px; font-size:42px; font-style:normal; opacity:.75; }}
-.gorsel {{ width:900px; top:180px; padding:18px; }}
+.gorsel {{ width:900px; top:calc(180px + var(--kart-ust-pay)); padding:18px; }}
 .gorsel img {{ display:block; width:100%; height:600px; object-fit:cover; border-radius:22px; }}
 .gorsel p {{ font-size:48px; font-weight:800; text-align:center; padding:18px 10px 6px; }}
 
 .maskot {{ position:absolute; {maskot_yer} border-radius:60px; overflow:hidden; border:6px solid var(--cizgi);
   box-shadow:0 14px 0 var(--cizgi); animation:zipla .5s ease-out var(--d) both; }}
 .maskot img {{ width:100%; height:100%; object-fit:cover; animation:nefes 2.6s ease-in-out infinite; }}
+.maskot-blender-ana {{ inset:auto auto 430px 50%; transform:translateX(-50%); width:1020px; height:1020px; object-fit:contain; z-index:2;
+  background:transparent; border:0; border-radius:0;
+  filter:drop-shadow(0 24px 40px rgba(0,0,0,.45)); }}
+.maskot-blender-video {{ inset:auto 76px 200px auto; width:540px; height:540px; object-fit:contain; z-index:3;
+  background:transparent; border:0; border-radius:0;
+  filter:drop-shadow(0 18px 28px rgba(0,0,0,.45)); }}
+.maskot-blender-orta {{ inset:auto auto 200px 50%; transform:translateX(-50%); width:620px; height:620px; object-fit:contain; z-index:3;
+  background:transparent; border:0; border-radius:0;
+  filter:drop-shadow(0 18px 28px rgba(0,0,0,.45)); }}
+.tema-krem .maskot-blender-video, .tema-krem .maskot-blender-orta, .tema-krem .maskot-blender-ana,
+.tema-pastel .maskot-blender-video, .tema-pastel .maskot-blender-orta, .tema-pastel .maskot-blender-ana {{
+  filter:drop-shadow(0 16px 26px rgba(24,30,44,.34)) drop-shadow(0 2px 6px rgba(24,30,44,.22)); }}
 .karma .sahne-isik {{ z-index:-1; }}
 .karma .sahne {{ z-index:2; }}
-.karma .altyazi {{ z-index:3; }}
+.karma .altyazi {{ z-index:4; }}
 .karma .maskot {{ right:60px; bottom:160px; width:400px; height:435px; border:0; border-radius:0;
   overflow:visible; box-shadow:none; animation:gir .5s ease-out var(--d) both; }}
 .karma .maskot img {{ object-fit:contain; object-position:right bottom; filter:drop-shadow(0 14px 18px #0008);
   animation:none; }}
-.karma .altyazi span {{ background:#101722ec; color:#fff; }}
-.karma .altyazi em {{ color:#8bf2de; }}
+.karma .kart {{ backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); box-shadow:0 20px 50px rgba(0,0,0,.35); }}
+.karma .altyazi span {{ background:rgba(10,16,28,.88); color:#fff; border:2px solid rgba(255,255,255,.14); backdrop-filter:blur(10px); }}
+.karma .altyazi em {{ color:#5ef2dc; text-shadow:0 0 18px rgba(94,242,220,.45); display:inline-block; transform:scale(1.04); }}
 
-.altyazi {{ bottom:auto; {altyazi_konum}; display:flex; justify-content:center; align-items:flex-start; }}
-.altyazi span {{ padding:14px 34px; border-radius:26px; background:var(--kart); font-size:{altyazi_boyut}px;
-  max-width:900px; text-align:center; line-height:1.15; overflow-wrap:anywhere;
-  font-weight:800; box-shadow:0 6px 18px rgba(0,0,0,.18); }}
-.altyazi em {{ color:var(--mavi); }}
+.altyazi {{ bottom:auto; {altyazi_konum}; z-index:4; display:flex; justify-content:center; align-items:flex-start; }}
+.altyazi span {{ padding:16px 38px; border-radius:28px; background:var(--kart); font-size:{altyazi_boyut}px;
+  max-width:920px; text-align:center; line-height:1.15; overflow-wrap:anywhere;
+  font-weight:850; letter-spacing:-.01em; box-shadow:0 12px 32px rgba(0,0,0,.22);
+  animation:altyazi-pop .16s cubic-bezier(.2,.9,.3,1.2) both; }}
+.altyazi em {{ color:var(--mavi); display:inline-block; transform:scale(1.04); }}
+
+/* Altyazı stilleri */
+.stil-dis_cizgi .altyazi span {{ background:transparent !important; border:0 !important; box-shadow:none !important;
+  color:#fff !important; -webkit-text-stroke:3px #0b1020; paint-order:stroke fill; word-spacing:.1em;
+  text-shadow:0 6px 18px rgba(0,0,0,.85); }}
+.stil-dis_cizgi .altyazi em {{ color:#FFE033 !important; }}
+.stil-minimal .altyazi span {{ background:rgba(12,16,24,.56) !important; color:#fff !important; border:1px solid rgba(255,255,255,.22) !important;
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); font-weight:700; border-radius:18px; padding:12px 30px; }}
+.stil-minimal .altyazi em {{ color:#6EE7F9 !important; }}
+.stil-hormozi .altyazi span {{ background:transparent !important; border:0 !important; box-shadow:none !important;
+  color:#FFFFFF !important; text-transform:uppercase; font-weight:950; letter-spacing:.03em; word-spacing:.18em;
+  -webkit-text-stroke:4px #000000; paint-order:stroke fill;
+  text-shadow:0 8px 0 #000, 0 14px 28px rgba(0,0,0,.75); }}
+.stil-hormozi .altyazi em {{ color:#FFE033 !important; transform:scale(1.1); margin:0 .06em; }}
+
+/* Marka filigranı */
+.marka-filigran {{ position:absolute; top:38px; right:42px; z-index:10; pointer-events:none;
+  padding:8px 18px; border-radius:999px; background:rgba(12,16,26,.46); color:#fff;
+  border:1px solid rgba(255,255,255,.24); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+  font-size:28px; font-weight:800; letter-spacing:.01em; text-shadow:0 2px 8px rgba(0,0,0,.5); }}
+
+/* 16:9 Yatay (1920x1080) yerleşimi */
+.oran-16x9 .kart {{ left:34%; top:calc(120px + var(--kart-ust-pay) * 0.4); max-width:1080px; }}
+.oran-16x9 .baslik, .oran-16x9 .sayi, .oran-16x9 .liste, .oran-16x9 .adimlar,
+.oran-16x9 .vurgu, .oran-16x9 .ilerleme, .oran-16x9 .alinti, .oran-16x9 .gorsel {{ top:calc(110px + var(--kart-ust-pay) * 0.4); }}
+.oran-16x9 .gorsel img {{ height:420px; }}
+.oran-16x9 .maskot {{ left:auto !important; translate:none !important; right:90px; bottom:110px; width:460px; height:460px; }}
+.oran-16x9 .maskot-blender-ana {{ bottom:120px; width:760px; height:760px; }}
+.oran-16x9 .maskot-blender-video, .oran-16x9 .maskot-blender-orta {{ left:auto; transform:none; right:80px; bottom:100px; width:460px; height:460px; }}
+.oran-16x9 .altyazi {{ top:auto !important; bottom:72px !important; }}
+.oran-16x9 .altyazi span {{ max-width:1460px; }}
+
+/* 1:1 Kare (1080x1080) yerleşimi */
+.oran-1x1 .kart {{ top:calc(90px + var(--kart-ust-pay) * 0.35); max-width:920px; }}
+.oran-1x1 .baslik, .oran-1x1 .sayi, .oran-1x1 .liste, .oran-1x1 .adimlar,
+.oran-1x1 .vurgu, .oran-1x1 .ilerleme, .oran-1x1 .alinti, .oran-1x1 .gorsel {{ top:calc(85px + var(--kart-ust-pay) * 0.35); }}
+.oran-1x1 .gorsel img {{ height:380px; }}
+.oran-1x1 .maskot {{ width:360px; height:360px; bottom:140px; }}
+.oran-1x1 .maskot-blender-ana {{ bottom:140px; width:680px; height:680px; }}
+.oran-1x1 .maskot-blender-video, .oran-1x1 .maskot-blender-orta {{ bottom:140px; width:360px; height:360px; }}
+.oran-1x1 .altyazi {{ top:auto !important; bottom:44px !important; }}
 </style>
 </head>
-<body class="{mod}">
-<div id="root" data-composition-id="main" data-start="0" data-duration="{sure}" data-width="1080" data-height="1920" data-no-timeline>
+<body class="{mod} tema-{tema} {oran_sinif} stil-{altyazi_stil}">
+<div id="root" data-composition-id="main" data-start="0" data-duration="{sure}" data-width="{w}" data-height="{h}" data-no-timeline>
+<div class="video-ilerleme" aria-hidden="true"><i></i></div>
+{marka}
 {sahneler}
 {altyazi}
 <audio id="anlatim" src="assets/anlatim.wav" data-start="0" data-duration="{anlatim_suresi}" data-track-index="5"></audio>
@@ -563,7 +1371,6 @@ em {{ font-style:normal; color:var(--kirmizi); }}
 """
 
 if __name__ == "__main__":
-    # kendi kendine kontrol: kaçış, altyazı klip sayısı, kart ayrıştırma, senaryoya hizalama
     assert vurgu("<b> *48 saat*") == "&lt;b&gt; <em>48 saat</em>"
     assert altyazi_klipleri([("a", 0, .2), ("b", .2, .4), ("c", .4, .6), ("d", .6, .8)]).count('class="clip') == 4
     assert kart_coz("liste", "Dikkat | bir | iki") == {"tur": "liste", "baslik": "Dikkat", "maddeler": ["bir", "iki"]}
@@ -571,10 +1378,14 @@ if __name__ == "__main__":
     h = hizala([("görselleri", 0, .5), ("Effluax,", .5, 1), ("müziği", 1, 1.4), ("İzlediğiniz", 3, 3.5)],
                "görselleri FLUX, müziği")
     assert [w for w, _, _ in h] == ["görselleri", "FLUX,", "müziği"] and h[1][1:] == (.5, 1), h
-    # python anlatim.py senaryo.json klasor [--onizleme]
     with open(sys.argv[1], encoding="utf-8") as f:
         senaryo_ = json.load(f)
     if "--onizleme" in sys.argv:
         print("Önizleme hazır:", onizleme(senaryo_, os.path.abspath(sys.argv[2])), flush=True)
     else:
-        uret(senaryo_, os.path.abspath(sys.argv[2]))
+        yeniden = None
+        if "--yeniden-dene-sahne" in sys.argv:
+            idx_arg = sys.argv.index("--yeniden-dene-sahne")
+            if idx_arg + 1 < len(sys.argv):
+                yeniden = int(sys.argv[idx_arg + 1])
+        uret(senaryo_, os.path.abspath(sys.argv[2]), yeniden_dene_sahne=yeniden)

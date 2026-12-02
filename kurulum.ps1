@@ -102,7 +102,10 @@ try {
         Calistir $studioPython @("-m", "pip", "install", "torch==2.11.0", "torchaudio==2.11.0", "--index-url", "https://download.pytorch.org/whl/cu128")
         Calistir $studioPython @("-m", "pip", "install", "-r", "requirements.txt")
     }
-    Calistir $studioPython @("-B", "-c", "import torch; assert torch.cuda.is_available(), 'NVIDIA CUDA kullanilamiyor. Ekran karti surucusunu kontrol et.'")
+    & $studioPython -B -c "import torch; raise SystemExit(0 if torch.cuda.is_available() else 1)"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "UYARI: NVIDIA CUDA algilanamadi. Yerel GPU video motorlari (LTX/FramePack/Wan) devre disi kalir; Maskot, Blender ve Bulut Video API modlari kullanilabilir." -ForegroundColor Yellow
+    }
 
     Write-Host "[3/4] Temel ses ve altyazi modelleri hazirlaniyor. Ilk kurulumda birkac GB indirilir."
     $modeller = @($modelKontrolu | & $studioPython -B -)
