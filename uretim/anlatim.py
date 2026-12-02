@@ -372,6 +372,39 @@ def altyazi_srt_yaz(kelimeler, yol, sahne_kelime_sayilari=None, altyazi_boyut=52
     os.replace(gecici, yol)
 
 
+# Karma: yardımcı anlatıcı 9:16 güvenli alanda (x 120-888 px; alttaki açıklama ve sağdaki düğme sütunu dışında).
+# --mx görselin yatay hizası ve zıplamanın dayanak noktası.
+KARMA_MASKOT_YER = {
+    "orta": "left:50%; translate:-50% 0; bottom:300px; width:480px; height:520px; --mx:50%;",
+    "sag": "right:200px; bottom:320px; width:400px; height:435px; --mx:100%;",
+    "sol": "left:120px; bottom:320px; width:400px; height:435px; --mx:0%;",
+}
+
+
+def _yakin_arka_klip(sahneler, i):
+    """i. sahneye en yakın (önce öncekiler) kendi video arka planı olan sahnenin klibi; yoksa None."""
+    adaylar = [j for j, s in enumerate(sahneler) if s.get("_klip") and s.get("_klip_motor") != "blender"]
+    onceki = [j for j in adaylar if j < i]
+    j = onceki[-1] if onceki else next((j for j in adaylar if j > i), None)
+    return None if j is None else sahneler[j]["_klip"]
+
+
+def konusma_animasyonu(kelimeler, bas, uz, poz_degisti=False, en_cok=60):
+    """Karma maskotu için konuşmaya bağlı CSS animasyon listesi: her kelimede kısa bir zıplama (squash/stretch).
+
+    Kelime zamanları Whisper'dan gelir, bu yüzden maskot yalnız konuşurken hareket eder ve render belirlenimci kalır.
+    İki ayrı genlik sırayla kullanılır (aynı hareketin tekrarı mekanik görünmesin).
+    """
+    if kelimeler and isinstance(kelimeler[0], dict):
+        baslar = [float(k["bas"]) for g in kelimeler for k in g.get("kelimeler", [])]
+    else:
+        baslar = [float(b) for _, b, _ in (kelimeler or [])]
+    sahnede = [b - bas for b in baslar if bas <= b < bas + uz][:en_cok]
+    parcalar = ["poz-al .42s cubic-bezier(.3,1.4,.5,1) backwards"] if poz_degisti else []
+    parcalar += [f"konus-{'ab'[k % 2]} .26s ease-out {t:.2f}s" for k, t in enumerate(sahnede)]
+    return ", ".join(parcalar) or "none"
+
+
 def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_suresi=None):
     ayar = ayar or {}
     mod = ayar.get("mod", "maskot")
@@ -397,16 +430,23 @@ def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_
                 # Karma mod: bilgi kartı + yardımcı anlatıcı 3B şeffaf maskot (sağ altta veya seçili konumda)
                 kart_veri = sahne.get("kart") or {}
                 kart_parca = kart_html(kart_veri, bas, sahne.get("_gorsel")) if kart_veri.get("tur") else ""
-                konum_sinif = "maskot-blender-orta" if ayar.get("maskot_konum") == "orta" else "maskot-blender-video"
+                konum_sinif = {"orta": "maskot-blender-orta", "sol": "maskot-blender-sol"}.get(ayar.get("maskot_konum"), "maskot-blender-video")
+                # Kendi arka planı olmayan 3B anlatıcı sahnesi en yakın video sahnesinin klibini bulanık fon olarak kullanır
+                fon = _yakin_arka_klip(sahneler, i)
+                if fon:
+                    govde.append(f'<video id="f{i}" class="clip sahne-klip arka-fon" src="{html.escape(fon)}" '
+                                 f'data-start="{bas:.3f}" data-duration="{uz:.3f}" data-track-index="0" muted playsinline></video>')
                 govde.append(
                     f'<div id="s{i}" class="clip sahne blender-sahne" data-start="{bas:.3f}" data-duration="{uz:.3f}" data-track-index="1">'
                     f'{kart_parca}</div>'
                     f'<video id="v{i}" class="clip {konum_sinif}" src="{html.escape(klip)}" '
                     f'data-start="{bas:.3f}" data-duration="{uz:.3f}" data-track-index="2" muted playsinline></video>'
                 )
+            onceki_src = None  # 3B anlatıcıdan sonra 2B maskot yeniden girişle gelir
             continue
 
-        arka = (f'<video id="v{i}" class="clip sahne-klip" src="{html.escape(klip)}" '
+        gecis = " gecis" if i > 0 else ""  # karma: sahne kesmesinde arka plan kısa bir yakınlaşmayla girer
+        arka = (f'<video id="v{i}" class="clip sahne-klip{gecis}" src="{html.escape(klip)}" '
                 f'data-start="{bas:.3f}" data-duration="{uz:.3f}" data-track-index="0" muted playsinline></video>'
                 if klip else (
                     f'<img id="v{i}" class="clip sahne-klip" src="{html.escape(sahne["_ilk_kare_onizleme"])}" alt="Onaylı ilk kare">'
@@ -424,6 +464,7 @@ def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_
         maskot_sinif = "maskot" + (" devam" if devam else "") + (" poz-degisti" if poz_degisti else "")
         onceki_img = (f'<img id="o{i}" class="onceki" src="{html.escape(onceki_src)}" alt="" data-start="{bas:.3f}" data-duration="0.25">'
                       if poz_degisti else "")
+        img_stil = f' style="animation:{konusma_animasyonu(kelimeler, bas, uz, poz_degisti)}"' if mod == "karma" else ""
         sahne_sinif = "clip sahne" + (" cikis" if i < len(sahneler) - 1 else "")
         govde.append(
             arka +
@@ -431,7 +472,7 @@ def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_
             f' style="--son:{max(0.0, uz - 0.22):.2f}s">'
             f'{isik}'
             f'{kart_html(sahne.get("kart", {}), bas, sahne.get("_gorsel"))}'
-            f'<div class="{maskot_sinif}" data-layout-allow-overflow style="--d:{0 if bas else -1}s;--t:{bas:.3f}"><img src="{html.escape(poz_src)}" alt="Maskot">'
+            f'<div class="{maskot_sinif}" data-layout-allow-overflow style="--d:{0 if bas else -1}s;--t:{bas:.3f}"><img src="{html.escape(poz_src)}" alt="Maskot"{img_stil}>'
             f'{onceki_img}</div></div>')
         onceki_src = poz_src
 
@@ -439,12 +480,16 @@ def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_
              f'data-volume="{muzik_seviye:.2f}"></audio>' if muzik_etkin else "")
     tema_ad = ayar.get("tema", "krem")
     zemin, kart, yazi, cizgi, vurgu_r, mavi = TEMALAR[tema_ad]
-    maskot_sag = mod == "karma" or ayar.get("maskot_konum", "orta") == "sag"
+    maskot_sag = ayar.get("maskot_konum", "orta") in ("sag", "sol")
 
     # Dikey örtüşme koruması: altyazı üstteyse kartı hafif aşağı al, altyazı alttaysa ortadaki maskotu yukarı al
     kart_ust_pay = "90px" if altyazi_konum_ad == "ust" else "0px"
-    if maskot_sag:
+    if mod == "karma":
+        maskot_yer = KARMA_MASKOT_YER.get(ayar.get("maskot_konum"), KARMA_MASKOT_YER["orta"])
+    elif maskot_sag:
         maskot_yer = "right:50px; bottom:180px; width:520px; height:520px;" if altyazi_konum_ad == "alt" else "right:50px; bottom:120px; width:560px; height:560px;"
+        if ayar.get("maskot_konum") == "sol":
+            maskot_yer = maskot_yer.replace("right:", "left:")
     else:
         maskot_yer = "left:50%; translate:-50% 0; bottom:240px; width:700px; height:700px;" if altyazi_konum_ad == "alt" else "left:50%; translate:-50% 0; bottom:130px; width:760px; height:760px;"
 
@@ -1409,6 +1454,8 @@ em {{ font-style:normal; color:var(--kirmizi); }}
 @keyframes cik {{ to {{ opacity:0; transform:translateY(-36px) scale(.96); }} }}
 @keyframes poz-al {{ 0% {{ transform:scale(1.05,.93) translateY(24px); }} 55% {{ transform:scale(.98,1.03) translateY(-8px); }} 100% {{ transform:none; }} }}
 @keyframes son {{ to {{ opacity:0; }} }}
+@keyframes konus-a {{ 40% {{ transform:translateY(-14px) scale(.97,1.04); }} 80% {{ transform:scale(1.03,.97); }} }}
+@keyframes konus-b {{ 40% {{ transform:translateY(-7px) rotate(-1.5deg) scale(.985,1.02); }} 80% {{ transform:scale(1.015,.985); }} }}
 @keyframes yaz {{ from {{ width:0; }} to {{ width:calc(var(--n) * 1ch); }} }}
 @keyframes yanip {{ 50% {{ opacity:0; }} }}
 @keyframes dol {{ from {{ width:0; }} to {{ width:var(--y); }} }}
@@ -1490,24 +1537,32 @@ div.maskot .onceki {{ position:absolute; inset:0; animation:son .2s ease-out bot
 .maskot-blender-ana {{ inset:auto auto 430px 50%; transform:translateX(-50%); width:1020px; height:1020px; object-fit:contain; z-index:2;
   background:transparent; border:0; border-radius:0;
   filter:drop-shadow(0 24px 40px rgba(0,0,0,.45)); }}
-.maskot-blender-video {{ inset:auto 76px 200px auto; width:540px; height:540px; object-fit:contain; z-index:3;
+.maskot-blender-video {{ inset:auto 192px 300px auto; width:480px; height:480px; object-fit:contain; z-index:3;
   background:transparent; border:0; border-radius:0;
   filter:drop-shadow(0 18px 28px rgba(0,0,0,.45)); }}
-.maskot-blender-orta {{ inset:auto auto 200px 50%; transform:translateX(-50%); width:620px; height:620px; object-fit:contain; z-index:3;
+.maskot-blender-orta {{ inset:auto auto 300px 50%; transform:translateX(-50%); width:560px; height:560px; object-fit:contain; z-index:3;
   background:transparent; border:0; border-radius:0;
   filter:drop-shadow(0 18px 28px rgba(0,0,0,.45)); }}
+.maskot-blender-sol {{ inset:auto auto 300px 120px; width:480px; height:480px; object-fit:contain; z-index:3;
+  background:transparent; border:0; border-radius:0; filter:drop-shadow(0 18px 28px rgba(0,0,0,.45)); }}
+.tema-krem .maskot-blender-sol, .tema-pastel .maskot-blender-sol,
 .tema-krem .maskot-blender-video, .tema-krem .maskot-blender-orta, .tema-krem .maskot-blender-ana,
 .tema-pastel .maskot-blender-video, .tema-pastel .maskot-blender-orta, .tema-pastel .maskot-blender-ana {{
   filter:drop-shadow(0 16px 26px rgba(24,30,44,.34)) drop-shadow(0 2px 6px rgba(24,30,44,.22)); }}
-.karma .sahne-isik {{ z-index:-1; }}
 .karma .sahne {{ z-index:2; }}
 .karma .altyazi {{ z-index:4; }}
-.karma .maskot {{ right:60px; bottom:160px; width:400px; height:435px; border:0; border-radius:0;
+.karma .maskot {{ border:0; border-radius:0;
   overflow:visible; box-shadow:none; animation:gir .5s ease-out var(--d) both; }}
-.karma .maskot img {{ object-fit:contain; object-position:right bottom; filter:drop-shadow(0 14px 18px #0008);
-  animation:none; }}
+.karma .maskot img {{ object-fit:contain; object-position:var(--mx, 100%) 100%; transform-origin:var(--mx, 100%) 100%;
+  filter:drop-shadow(0 14px 18px #0008); animation:none; }}
+.karma .arka-fon {{ filter:blur(14px) brightness(.6); transform:scale(1.08); }}
+/* Arka plansız altyazı stilleri parlak videoda metin boyunda yumuşak bir karartma alır (tam genişlik bant değil) */
+.karma.stil-dis_cizgi .altyazi span, .karma.stil-hormozi .altyazi span {{ background:rgba(0,0,0,.3) !important;
+  box-shadow:0 0 26px 14px rgba(0,0,0,.3) !important; }}
+.karma .sahne-klip.gecis {{ animation:klip-gir .45s cubic-bezier(.2,.8,.2,1) both; }}
+@keyframes klip-gir {{ from {{ transform:scale(1.08); filter:brightness(1.35); }} to {{ transform:none; filter:none; }} }}
 .karma .kart {{ backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); box-shadow:0 20px 50px rgba(0,0,0,.35); }}
-.karma .altyazi span {{ background:rgba(10,16,28,.88); color:#fff; border:2px solid rgba(255,255,255,.14); backdrop-filter:blur(10px); }}
+.karma.stil-kutu .altyazi span {{ background:rgba(10,16,28,.88); color:#fff; border:2px solid rgba(255,255,255,.14); }}
 .karma {{ --alt-vurgu:#5ef2dc; --alt-golge:0 0 18px rgba(94,242,220,.45); }}
 
 .altyazi {{ bottom:auto; {altyazi_konum}; z-index:4; display:flex; justify-content:center; align-items:flex-start; }}
@@ -1546,7 +1601,7 @@ div.maskot .onceki {{ position:absolute; inset:0; animation:son .2s ease-out bot
 .oran-16x9 .gorsel img {{ height:420px; }}
 .oran-16x9 .maskot {{ left:auto !important; translate:none !important; right:90px; bottom:110px; width:460px; height:460px; }}
 .oran-16x9 .maskot-blender-ana {{ bottom:120px; width:760px; height:760px; }}
-.oran-16x9 .maskot-blender-video, .oran-16x9 .maskot-blender-orta {{ left:auto; transform:none; right:80px; bottom:100px; width:460px; height:460px; }}
+.oran-16x9 .maskot-blender-video, .oran-16x9 .maskot-blender-orta, .oran-16x9 .maskot-blender-sol {{ left:auto; transform:none; right:80px; bottom:100px; width:460px; height:460px; }}
 .oran-16x9 .altyazi {{ top:auto !important; bottom:72px !important; }}
 .oran-16x9 .altyazi span {{ max-width:1460px; }}
 /* 9:16: altyazı TikTok/Reels/Shorts güvenli alanında kalsın (x 120-888 px; sağdaki düğme sütunu) */
@@ -1560,7 +1615,7 @@ div.maskot .onceki {{ position:absolute; inset:0; animation:son .2s ease-out bot
 .oran-1x1 .gorsel img {{ height:380px; }}
 .oran-1x1 .maskot {{ width:360px; height:360px; bottom:140px; }}
 .oran-1x1 .maskot-blender-ana {{ bottom:140px; width:680px; height:680px; }}
-.oran-1x1 .maskot-blender-video, .oran-1x1 .maskot-blender-orta {{ bottom:140px; width:360px; height:360px; }}
+.oran-1x1 .maskot-blender-video, .oran-1x1 .maskot-blender-orta, .oran-1x1 .maskot-blender-sol {{ bottom:140px; width:360px; height:360px; }}
 .oran-1x1 .altyazi {{ top:auto !important; bottom:44px !important; }}
 </style>
 </head>

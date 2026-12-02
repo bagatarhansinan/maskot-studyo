@@ -323,6 +323,8 @@ def senaryo_dogrula(g):
                 sahne["blender_kamera"] = s["blender_kamera"]
             if isinstance(s.get("blender_ayar"), dict):
                 sahne["blender_ayar"] = kurgu.blender_ayar_temizle(s["blender_ayar"])
+                if mod == "karma":  # yardımcı anlatıcı videonun üstünde durur; stüdyo fonu köşede kutu gibi görünürdü
+                    sahne["blender_ayar"]["arka_plan"] = "seffaf"
             if s.get("fp_sure") is not None:
                 sahne["fp_sure"] = round(min(10.0, max(1.0, float(s["fp_sure"]))), 1)
             if s.get("fp_adim") is not None:
@@ -391,7 +393,7 @@ def senaryo_dogrula(g):
         "altyazi_boyut": min(80, max(36, int(gorunum.get("altyazi_boyut") or 52))),
         "altyazi_stil": altyazi_stil,
         "marka_yazi": marka_yazi,
-        "maskot_konum": "sag" if gorunum.get("maskot_konum") == "sag" else "orta",
+        "maskot_konum": gorunum.get("maskot_konum") if gorunum.get("maskot_konum") in ("sag", "sol") else "orta",
         "fps": 24 if int(gorunum.get("fps") or g.get("fps") or 30) == 24 else 30,
         "ducking": bool(gorunum.get("ducking", g.get("ducking", True))),
     }

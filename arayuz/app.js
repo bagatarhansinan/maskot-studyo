@@ -20,7 +20,7 @@ const YARDIM = {
   seviye: ["Müzik seviyesi", "0 yaparsan final videoda fon müziği hiç çalmaz; yalnız anlatım kalır."],
   tema: ["Renk teması", "Videonun arka planı ve kart renkleri."],
   altyazi: ["Altyazı", "Konuşulan kelimeler 3'erli gruplarla vurgulanır."],
-  "maskot-yer": ["Maskot yeri", "Ortada büyük ya da sağda küçük."],
+  "maskot-yer": ["Maskot yeri", "Ortada büyük, sağda ya da solda küçük. Maskot + video türünde maskot her seçimde telefon uygulamasının düğmelerine ve alttaki açıklama yazısına değmeyecek yükseklikte durur; konuşurken kelimelerle birlikte hafifçe zıplar."],
   telaffuz: ["Telaffuz kontrolü", "Açıksa her sahne okunduktan sonra Whisper ile kontrol edilir; yanlış okunan sahne yeniden seslendirilir, şüpheli sözcükler bildirilir. Kontrol, ekran kartı sıradaki sahneyi okurken işlemcide yapılır, bu yüzden üretimi pek yavaşlatmaz."],
   "video-motor": ["Hangi motoru seçmeliyim?", "Emin değilsen Wan 2.2'yi seç: lisansı ticari kullanıma serbest (Apache-2.0) ve kalitesi yüksek. Her sahne önce tek bir resim (ilk kare) olarak çizilir, sonra motor bu resmi birkaç saniyelik harekete çevirir. Süre ekran kartına bağlıdır; 8 GB kartta sahne başına birkaç dakika sürer (Hızlı ~3 dk, Dengeli ~8 dk). Hızlı mod taslak içindir; son sürümü Dengeli ile üret. ⚠ işaretli motorların lisansı ticari kullanımda kısıtlıdır. Ekran kartı belleği yetmezse uygulama otomatik olarak daha hafif ayarla tekrar dener."],
   uret: ["Üretim", "Her şey bilgisayarında hazırlanır. Tamamlanan klipler bitmeden izlenebilir, hata olursa yalnız başarısız sahne tekrar denenir."],
@@ -513,7 +513,7 @@ function sahneGovde(s, i, uyari) {
       <div class="ayar-izgara" style="margin-top:8px">
         <label class="alan"><span class="etiket">Sunum tarzı</span><select data-bl-karakter>${(bSec.karakter_turleri || []).map((x) => `<option value="${x.ad}" ${(bAyar.karakter_turu || "maskot_sahne") === x.ad ? "selected" : ""}>${esc(x.etiket)}</option>`).join("")}</select></label>
         <label class="alan"><span class="etiket">Işık</span><select data-bl-isik>${(bSec.isik_modlari || []).map((x) => `<option value="${x.ad}" ${(bAyar.isik_modu || "studyo") === x.ad ? "selected" : ""}>${esc(x.etiket)}</option>`).join("")}</select></label>
-        <label class="alan"><span class="etiket">Arka plan</span><select data-bl-arka>${(bSec.arka_planlar || []).map((x) => `<option value="${x.ad}" ${(bAyar.arka_plan || "seffaf") === x.ad ? "selected" : ""}>${esc(x.etiket)}</option>`).join("")}</select></label>
+        <label class="alan"><span class="etiket">Arka plan${D.mod === "karma" ? " <small>(Maskot + video türünde hep şeffaf: robot videonun üstünde durur)</small>" : ""}</span><select data-bl-arka${D.mod === "karma" ? " disabled" : ""}>${(bSec.arka_planlar || []).map((x) => `<option value="${x.ad}" ${(bAyar.arka_plan || "seffaf") === x.ad ? "selected" : ""}>${esc(x.etiket)}</option>`).join("")}</select></label>
         <label class="alan"><span class="etiket">3B Dekor</span><select data-bl-dekor>${(bSec.dekorlar || []).map((x) => `<option value="${x.ad}" ${(bAyar.dekor || "yok") === x.ad ? "selected" : ""}>${esc(x.etiket)}</option>`).join("")}</select></label>
       </div>
     </details>` : `
