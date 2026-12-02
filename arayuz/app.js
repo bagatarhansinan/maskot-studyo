@@ -21,7 +21,7 @@ const YARDIM = {
   tema: ["Renk teması", "Videonun arka planı ve kart renkleri."],
   altyazi: ["Altyazı", "Konuşulan kelimeler 3'erli gruplarla vurgulanır."],
   "maskot-yer": ["Maskot yeri", "Ortada büyük ya da sağda küçük."],
-  telaffuz: ["Telaffuz kontrolü", "Açıksa her sahne okunduktan sonra Whisper ile kontrol edilir; şüpheli sözcükler bildirilir."],
+  telaffuz: ["Telaffuz kontrolü", "Açıksa her sahne okunduktan sonra Whisper ile kontrol edilir; yanlış okunan sahne yeniden seslendirilir, şüpheli sözcükler bildirilir. Kontrol, ekran kartı sıradaki sahneyi okurken işlemcide yapılır, bu yüzden üretimi pek yavaşlatmaz."],
   uret: ["Üretim", "Her şey bilgisayarında hazırlanır. Tamamlanan klipler bitmeden izlenebilir, hata olursa yalnız başarısız sahne tekrar denenir."],
 };
 const REHBER = [

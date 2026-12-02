@@ -1,4 +1,5 @@
 """Üretilen video, ses ve altyazı çıktılarının otomatik kalite kontrolü."""
+import difflib
 import os
 import re
 import subprocess
@@ -84,8 +85,15 @@ def metin_ortusme(hedef_metin, transkript):
         hedef = [k for k in hedef if not _sayi_kelimesi_mi(k)]
     if not hedef:
         return {"oran": 1.0, "eksik": [], "hedef_kelime": 0, "okunan_kelime": len(okunan)}
-    eslesen = sum(1 for k in hedef if k in okunan)
-    eksik = sorted({k for k in hedef if k not in okunan})
+    bitisik = "".join(_tr_norm(transkript))
+
+    def _duyuldu(k):
+        # Whisper özel adları bölerek ("Vox CPM") ya da Türkçe yazımla ("gigabaytlik") yazar; bunlar okuma hatası değil
+        return (k in okunan or (len(k) >= 5 and k in bitisik)
+                or bool(difflib.get_close_matches(k, okunan, n=1, cutoff=0.8)))
+
+    eksik = sorted({k for k in hedef if not _duyuldu(k)})
+    eslesen = sum(1 for k in hedef if k not in eksik)
     return {
         "oran": round(eslesen / len(hedef), 3),
         "eksik": eksik[:15],

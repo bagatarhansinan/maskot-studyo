@@ -48,7 +48,7 @@ class TestCiktiKalitesi(unittest.TestCase):
         html_out = anlatim.altyazi_klipleri(gruplar)
         html_metinler = []
         for m in re.findall(r"<span>(.*?)</span>", html_out):
-            duz = re.sub(r"</?em>", "", m)
+            duz = re.sub(r"<[^>]+>", "", m)
             if not html_metinler or html_metinler[-1] != duz:
                 html_metinler.append(duz)
 

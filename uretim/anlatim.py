@@ -12,6 +12,7 @@ import difflib
 import hashlib
 import html
 import json
+import math
 import os
 import re
 import shutil
@@ -196,7 +197,8 @@ def kart_html(kart, bas, gorsel_src=None):
         baslik = f'<h2>{k("baslik")}</h2>' if kart.get("baslik") else ""
         kalan = len(maddeler) - gorunen
         devam = f'<p class="adim-devam">+{kalan} adım</p>' if kalan > 0 else ""
-        return f'<div class="kart adimlar" style="--d:{d}">{baslik}<ol>{satirlar}</ol>{devam}</div>'
+        boyut = 44 if len(maddeler) <= 3 else 36 if len(maddeler) <= 4 else 30  # az adım büyük, okunur yazılsın
+        return f'<div class="kart adimlar" style="--d:{d};--adim-boyut:{boyut}px">{baslik}<ol>{satirlar}</ol>{devam}</div>'
     if tur == "vurgu":
         ust = f'<div class="vurgu-ust">{k("ust")}</div>' if kart.get("ust") else ""
         return (f'<div class="kart vurgu" style="--d:{d};--vurgu-d:{"0.25s" if bas else "-1s"}">'
@@ -335,22 +337,21 @@ def altyazi_grupla(kelimeler, sahne_kelime_sayilari=None, altyazi_boyut=52, max_
 
 
 def altyazi_klipleri(kelimeler, parca=3, sahne_kelime_sayilari=None, altyazi_boyut=52):
-    """Tek kanonik altyazı gruplarından kelime vurgulu HTML klipleri üretir."""
+    """Her altyazı grubu tek klip; konuşulan kelime CSS animasyonuyla (gruba göre gecikmeli) vurgulanır.
+
+    Kelime başına ayrı klip yerine grup başına klip: grup her kelimede yeniden 'zıplamaz', zaman çizelgesi sade kalır
+    ve HyperFrames 'check' her kelimeyi ayrı satır sanıp okunamaz uyarısı vermez.
+    """
     gruplar = altyazi_grupla(kelimeler, sahne_kelime_sayilari=sahne_kelime_sayilari, altyazi_boyut=altyazi_boyut, max_kelime=max(3, parca))
     klipler = []
-    k_sayac = 0
-    for grp in gruplar:
-        k_list = grp["kelimeler"]
-        for j, kw in enumerate(k_list):
-            bas = kw["bas"]
-            bit = kw["bit"]
-            sozler = " ".join(f"<em>{html.escape(item['w'])}</em>" if i == j else html.escape(item["w"])
-                              for i, item in enumerate(k_list))
-            klipler.append(
-                f'<div id="a{k_sayac}" class="clip altyazi" data-start="{bas:.3f}" '
-                f'data-duration="{max(bit - bas, 0.04):.3f}" data-track-index="3"><span>{sozler}</span></div>'
-            )
-            k_sayac += 1
+    for gi, grp in enumerate(gruplar):
+        sozler = " ".join(
+            f'<i style="--a:{kw["bas"] - grp["bas"]:.3f}s;--b:{max(kw["bit"] - kw["bas"], 0.04):.3f}s">{html.escape(kw["w"])}</i>'
+            for kw in grp["kelimeler"])
+        klipler.append(
+            f'<div id="a{gi}" class="clip altyazi" data-start="{grp["bas"]:.3f}" '
+            f'data-duration="{max(grp["bit"] - grp["bas"], 0.04):.3f}" data-track-index="3"><span>{sozler}</span></div>'
+        )
     return "\n".join(klipler)
 
 
@@ -379,6 +380,7 @@ def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_
     muzik_etkin = bool(muzik_var) and muzik_seviye > 0.0
 
     govde = []
+    onceki_src = None
     for i, (sahne, (bas, uz)) in enumerate(zip(sahneler, zamanlar)):
         poz = sahne.get("poz", "anlatiyor")
         klip = sahne.get("_klip") if mod != "maskot" else None
@@ -415,12 +417,23 @@ def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_
             continue
         poz_src = sahne.get("_maskot_src") or f"assets/{poz}{'_seffaf' if mod == 'karma' else ''}.png"
         isik = '<div class="clip sahne-isik" aria-hidden="true"></div>' if mod == "karma" and klip else ""
+        # Maskot çerçevesi yalnız ilk sahnede girer; sonraki sahnelerde yerinde kalır, poz değişimi yumuşak geçer
+        # (önceki poz üstte söner, yenisi hafif ezilip yerine oturur). Kart, sahne bitmeden kısa bir çıkışla ayrılır.
+        devam = i > 0 and onceki_src is not None
+        poz_degisti = devam and onceki_src != poz_src
+        maskot_sinif = "maskot" + (" devam" if devam else "") + (" poz-degisti" if poz_degisti else "")
+        onceki_img = (f'<img id="o{i}" class="onceki" src="{html.escape(onceki_src)}" alt="" data-start="{bas:.3f}" data-duration="0.25">'
+                      if poz_degisti else "")
+        sahne_sinif = "clip sahne" + (" cikis" if i < len(sahneler) - 1 else "")
         govde.append(
             arka +
-            f'<div id="s{i}" class="clip sahne" data-start="{bas:.3f}" data-duration="{uz:.3f}" data-track-index="1">'
+            f'<div id="s{i}" class="{sahne_sinif}" data-start="{bas:.3f}" data-duration="{uz:.3f}" data-track-index="1"'
+            f' style="--son:{max(0.0, uz - 0.22):.2f}s">'
             f'{isik}'
             f'{kart_html(sahne.get("kart", {}), bas, sahne.get("_gorsel"))}'
-            f'<div class="maskot" style="--d:{0 if bas else -1}s"><img src="{html.escape(poz_src)}" alt="Maskot"></div></div>')
+            f'<div class="{maskot_sinif}" data-layout-allow-overflow style="--d:{0 if bas else -1}s;--t:{bas:.3f}"><img src="{html.escape(poz_src)}" alt="Maskot">'
+            f'{onceki_img}</div></div>')
+        onceki_src = poz_src
 
     muzik = (f'<audio id="muzik" src="assets/muzik.wav" data-start="0" data-duration="{sure:.3f}" data-track-index="6" '
              f'data-volume="{muzik_seviye:.2f}"></audio>' if muzik_etkin else "")
@@ -433,7 +446,7 @@ def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_
     if maskot_sag:
         maskot_yer = "right:50px; bottom:180px; width:520px; height:520px;" if altyazi_konum_ad == "alt" else "right:50px; bottom:120px; width:560px; height:560px;"
     else:
-        maskot_yer = "left:50%; translate:-50% 0; bottom:240px; width:700px; height:700px;" if altyazi_konum_ad == "alt" else "left:50%; translate:-50% 0; bottom:150px; width:800px; height:800px;"
+        maskot_yer = "left:50%; translate:-50% 0; bottom:240px; width:700px; height:700px;" if altyazi_konum_ad == "alt" else "left:50%; translate:-50% 0; bottom:130px; width:760px; height:760px;"
 
     sahne_kelime_sayilari = [len(str(s.get("metin", "")).split()) for s in sahneler]
     altyazi_boyut_val = int(ayar.get("altyazi_boyut", 52))
@@ -456,6 +469,15 @@ def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_
         w=oran["genislik"], h=oran["yukseklik"], data_res=oran["data_res"],
         oran_sinif=oran["sinif"], altyazi_stil=altyazi_stil_ad,
     )
+
+
+def muzik_ham_yolu(varlik):
+    return os.path.join(varlik, "muzik_ham.wav")
+
+
+def muzik_basamagi(sure):
+    """Fon müziği uzunluğu: anlatım + 1 sn, 5 sn'lik basamağa yukarı yuvarlanır (önbellek dayanıklılığı)."""
+    return int(5 * math.ceil((float(sure) + 1) / 5))
 
 
 def calistir(cmd, **kw):
@@ -1106,11 +1128,14 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
     muzik_seviye = float(senaryo["muzik_seviye"]) if senaryo.get("muzik_seviye") is not None else 0.10
     muzik_var = False
     if muzik_seviye > 0.0:
-        muzik_hedef = os.path.join(varlik, "muzik.wav")
+        # Ham müzik ayrı saklanır (muzik.wav her turda ham kayıttan yeniden ducking'lenir; iki kez işlenmez).
+        # Süre 5 sn'lik basamağa yuvarlanır: tek sahnenin sesi yenilenince ACE-Step baştan çalışmaz.
+        muzik_hedef = muzik_ham_yolu(varlik)
+        muzik_uz = muzik_basamagi(sure)
         muzik_fp = _parmak_izi({
             "muzik": senaryo.get("muzik") or "",
             "muzik_tarifi": senaryo.get("muzik_tarifi") or "",
-            "sure": round(sure, 1),
+            "sure": muzik_uz,
         })
         if (senaryo.get("muzik") or senaryo.get("muzik_tarifi")) and onbellek.get("muzik", {}).get("fp") == muzik_fp and os.path.isfile(muzik_hedef) and os.path.getsize(muzik_hedef) > 44:
             muzik_var = True
@@ -1120,7 +1145,7 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
                        aciklama="Fon müziği hazırlanıyor")
             muzik_tmp = muzik_hedef + ".tmp.wav"
             calistir([ffmpeg_yolu(), "-y", "-loglevel", "error", "-stream_loop", "-1", "-i",
-                      os.path.join(KOK, senaryo["muzik"]), "-t", f"{sure:.2f}", muzik_tmp])
+                      os.path.join(KOK, senaryo["muzik"]), "-t", str(muzik_uz), muzik_tmp])
             os.replace(muzik_tmp, muzik_hedef)
             onbellek["muzik"] = {"fp": muzik_fp}
             _onbellek_kaydet(klasor, onbellek)
@@ -1130,7 +1155,7 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
             _durum_yaz("asama", asama="muzik", sahne=len(sahneler), toplam=len(sahneler), motor="acestep",
                        aciklama="Fon müziği üretiliyor (ACE-Step)")
             print("3/4 Fon müziği...", flush=True)
-            calistir([ACE_PY, os.path.join(KOK, "uretim", "muzik.py"), senaryo["muzik_tarifi"], str(round(sure + 1)),
+            calistir([ACE_PY, os.path.join(KOK, "uretim", "muzik.py"), senaryo["muzik_tarifi"], str(muzik_uz),
                       muzik_hedef])
             onbellek["muzik"] = {"fp": muzik_fp}
             _onbellek_kaydet(klasor, onbellek)
@@ -1141,7 +1166,8 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
 
     # 3b) Otomatik ses ducking + yumuşak giriş/çıkış (sessiz modda yalnız fade uygulanır)
     ducking_acik = bool(senaryo.get("ducking", True)) and not sessiz_mod
-    if muzik_var and os.path.isfile(os.path.join(varlik, "muzik.wav")) and os.path.isfile(anlatim):
+    if muzik_var and os.path.isfile(muzik_ham_yolu(varlik)) and os.path.isfile(anlatim):
+        muzik_ham = muzik_ham_yolu(varlik)
         muzik_hedef = os.path.join(varlik, "muzik.wav")
         duck_tmp = muzik_hedef + ".duck.wav"
         fade_out_bas = max(0.0, round(sure - 1.2, 2))
@@ -1150,15 +1176,15 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
             if ducking_acik:
                 calistir([
                     ffmpeg_yolu(), "-y", "-loglevel", "error",
-                    "-i", muzik_hedef, "-i", anlatim,
+                    "-i", muzik_ham, "-i", anlatim,
                     "-filter_complex",
-                    f"[0:a][1:a]sidechaincompress=threshold=0.03:ratio=4:attack=35:release=320,"
+                    f"[1:a]apad[yan];[0:a][yan]sidechaincompress=threshold=0.03:ratio=4:attack=35:release=320,"
                     f"afade=t=in:st=0:d=0.6,afade=t=out:st={fade_out_bas:.2f}:d={fade_out_uz:.2f}[m]",
                     "-map", "[m]", "-t", f"{sure:.3f}", "-c:a", "pcm_s16le", duck_tmp,
                 ])
             else:
                 calistir([
-                    ffmpeg_yolu(), "-y", "-loglevel", "error", "-i", muzik_hedef,
+                    ffmpeg_yolu(), "-y", "-loglevel", "error", "-i", muzik_ham,
                     "-af", f"afade=t=in:st=0:d=0.6,afade=t=out:st={fade_out_bas:.2f}:d={fade_out_uz:.2f}",
                     "-t", f"{sure:.3f}", "-c:a", "pcm_s16le", duck_tmp,
                 ])
@@ -1167,6 +1193,8 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
         except Exception:
             if os.path.isfile(duck_tmp):
                 os.remove(duck_tmp)
+        if not os.path.isfile(muzik_hedef) or os.path.getmtime(muzik_hedef) < os.path.getmtime(muzik_ham):
+            shutil.copyfile(muzik_ham, muzik_hedef)  # ducking başarısızsa işlenmemiş müzikle devam
 
     # 4) HTML + render
     _durum_yaz("asama", asama="montaj", sahne=len(sahneler), toplam=len(sahneler), motor="hyperframes",
@@ -1194,7 +1222,7 @@ SABLON = """<!doctype html>
 :root {{ --zemin:{zemin}; --kart:{kart}; --yazi:{yazi}; --cizgi:{cizgi}; --kirmizi:{vurgu}; --mavi:{mavi}; --kart-ust-pay:{kart_ust_pay}; }}
 * {{ margin:0; padding:0; box-sizing:border-box; }}
 html, body {{ width:{w}px; height:{h}px; overflow:hidden; background:var(--zemin);
-  font-family:"Segoe UI Variable", "Segoe UI", Arial, sans-serif; color:var(--yazi); }}
+  font-family:Roboto, "Segoe UI", Arial, sans-serif; color:var(--yazi); }}
 #root {{ position:relative; width:{w}px; height:{h}px;
   background:radial-gradient(circle at 20% 15%, rgba(255,255,255,.16), transparent 45%),
              radial-gradient(circle at 82% 80%, rgba(44,230,200,.14), transparent 48%), var(--zemin); }}
@@ -1211,6 +1239,9 @@ em {{ font-style:normal; color:var(--kirmizi); }}
 @keyframes gir {{ from {{ opacity:0; transform:translateY(40px) scale(.92); }} to {{ opacity:1; transform:none; }} }}
 @keyframes zipla {{ 0% {{ opacity:0; transform:scale(.6); }} 70% {{ transform:scale(1.06); }} 100% {{ opacity:1; transform:none; }} }}
 @keyframes nefes {{ 0%,100% {{ transform:translateY(0) rotate(0); }} 50% {{ transform:translateY(-14px) rotate(-1.2deg); }} }}
+@keyframes cik {{ to {{ opacity:0; transform:translateY(-36px) scale(.96); }} }}
+@keyframes poz-al {{ 0% {{ transform:scale(1.05,.93) translateY(24px); }} 55% {{ transform:scale(.98,1.03) translateY(-8px); }} 100% {{ transform:none; }} }}
+@keyframes son {{ to {{ opacity:0; }} }}
 @keyframes yaz {{ from {{ width:0; }} to {{ width:calc(var(--n) * 1ch); }} }}
 @keyframes yanip {{ 50% {{ opacity:0; }} }}
 @keyframes dol {{ from {{ width:0; }} to {{ width:var(--y); }} }}
@@ -1219,6 +1250,7 @@ em {{ font-style:normal; color:var(--kirmizi); }}
 .kart {{ position:absolute; left:50%; top:calc(330px + var(--kart-ust-pay)); transform-origin:center; translate:-50% 0;
   max-width:900px; overflow-wrap:anywhere;
   animation:gir .5s cubic-bezier(.2,.9,.3,1.2) var(--d) both; }}
+.cikis .kart {{ animation:gir .5s cubic-bezier(.2,.9,.3,1.2) var(--d) both, cik .22s ease-in var(--son) forwards; }}
 .baslik, .sayi, .liste, .adimlar, .vurgu, .kars .taraf, .ilerleme, .alinti, .gorsel, .kutu {{ background:var(--kart);
   border:6px solid var(--cizgi); border-radius:34px; box-shadow:0 12px 0 var(--cizgi); }}
 .baslik {{ top:calc(300px + var(--kart-ust-pay)); width:max-content; padding:34px 50px; font-size:var(--baslik-boyutu);
@@ -1237,21 +1269,21 @@ em {{ font-style:normal; color:var(--kirmizi); }}
   font-family:Consolas, monospace; font-size:var(--komut-boyutu, 56px); }}
 .yaz {{ display:inline-block; overflow:hidden; white-space:nowrap; width:0; flex:none;
   animation:yaz calc(var(--n) * .06s) steps(var(--n)) var(--d2) forwards; }}
-.imlec {{ width:5px; height:64px; background:var(--yazi); margin-left:6px; animation:yanip 1s steps(1) infinite; }}
+.imlec {{ width:5px; height:64px; background:var(--yazi); margin-left:6px; animation:yanip 1s steps(1) 40; }}
 .gonder {{ width:130px; height:130px; border-radius:50%; background:var(--mavi); color:#fff; font-size:72px;
   font-weight:900; display:flex; align-items:center; justify-content:center; box-shadow:0 10px 0 var(--cizgi); }}
-.liste {{ width:880px; top:calc(230px + var(--kart-ust-pay)); padding:44px 54px; }}
+.liste {{ width:880px; top:calc(260px + var(--kart-ust-pay)); padding:44px 54px; }}
 .liste h2 {{ font-size:66px; font-weight:900; margin-bottom:20px; }}
 .liste li {{ list-style:none; font-size:50px; font-weight:600; padding:12px 0 12px 64px; position:relative;
   animation:gir .4s ease-out var(--d) both; }}
 .liste li::before {{ content:"✓"; position:absolute; left:0; color:var(--mavi); font-weight:900; }}
-.adimlar {{ width:880px; top:calc(190px + var(--kart-ust-pay)); padding:24px 38px; }}
+.adimlar {{ width:880px; top:calc(270px + var(--kart-ust-pay)); padding:24px 38px; }}
 .adimlar h2, .adimlar li span, .vurgu-ust, .vurgu p {{
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }}
 .adimlar h2 {{ font-size:46px; line-height:1.08; margin-bottom:12px; }}
 .adimlar ol {{ counter-reset:adim; display:grid; gap:4px; }}
 .adimlar li {{ counter-increment:adim; display:grid; grid-template-columns:52px minmax(0,1fr);
-  gap:18px; align-items:center; font-weight:650; font-size:30px; line-height:1.05;
+  gap:18px; align-items:center; font-weight:650; font-size:var(--adim-boyut, 30px); line-height:1.2;
   animation:gir .3s ease-out var(--adim-d) both; }}
 .adimlar li::before {{ content:counter(adim); display:grid; place-items:center; width:46px; height:46px;
   border:3px solid var(--mavi); border-radius:50%; color:var(--yazi); font-weight:800; }}
@@ -1263,18 +1295,18 @@ em {{ font-style:normal; color:var(--kirmizi); }}
 .vurgu-ust {{ font-size:36px; font-weight:750; line-height:1.1; margin-bottom:14px; }}
 .vurgu p {{ font-size:66px; font-weight:850; line-height:1.12; -webkit-line-clamp:4; }}
 .kars {{ top:calc(300px + var(--kart-ust-pay)); display:flex; align-items:center; gap:26px; }}
-.kars .taraf {{ width:380px; min-width:0; padding:36px 24px; text-align:center; }}
+.kars .taraf {{ width:360px; min-width:0; padding:36px 24px; text-align:center; }}
 .kars .sag {{ animation:zipla .45s ease-out var(--d) both; border-color:var(--kirmizi); }}
 .kars small {{ display:block; font-size:42px; font-weight:700; opacity:.75; }}
 .kars b {{ display:block; font-size:66px; font-weight:900; margin-top:8px; }}
 .kars .sag b {{ color:var(--kirmizi); }}
 .kars .ok {{ font-size:90px; font-weight:900; color:var(--mavi); }}
-.ilerleme {{ width:880px; top:calc(340px + var(--kart-ust-pay)); padding:44px 54px; }}
+.ilerleme {{ width:840px; top:calc(340px + var(--kart-ust-pay)); padding:44px 54px; }}
 .ilerleme .etiket {{ display:flex; justify-content:space-between; font-size:56px; font-weight:800; margin-bottom:28px; }}
 .ilerleme .etiket b {{ color:var(--kirmizi); }}
 .cubuk {{ height:70px; border-radius:35px; background:rgba(127,127,127,.2); overflow:hidden; }}
 .cubuk i {{ display:block; height:100%; background:var(--mavi); border-radius:35px; animation:dol 1.2s ease-out .5s both; }}
-.alinti {{ width:880px; top:calc(260px + var(--kart-ust-pay)); padding:50px 60px 54px; }}
+.alinti {{ width:880px; top:calc(290px + var(--kart-ust-pay)); padding:50px 60px 54px; }}
 .alinti .tirnak {{ display:block; font-size:160px; line-height:.6; color:var(--kirmizi); font-family:Georgia, serif; }}
 .alinti p {{ font-size:58px; font-weight:700; line-height:1.25; }}
 .alinti cite {{ display:block; margin-top:26px; font-size:42px; font-style:normal; opacity:.75; }}
@@ -1282,9 +1314,12 @@ em {{ font-style:normal; color:var(--kirmizi); }}
 .gorsel img {{ display:block; width:100%; height:600px; object-fit:cover; border-radius:22px; }}
 .gorsel p {{ font-size:48px; font-weight:800; text-align:center; padding:18px 10px 6px; }}
 
-.maskot {{ position:absolute; {maskot_yer} border-radius:60px; overflow:hidden; border:6px solid var(--cizgi);
+div.maskot {{ position:absolute; {maskot_yer} border-radius:60px; overflow:hidden; border:6px solid var(--cizgi);
   box-shadow:0 14px 0 var(--cizgi); animation:zipla .5s ease-out var(--d) both; }}
-.maskot img {{ width:100%; height:100%; object-fit:cover; animation:nefes 2.6s ease-in-out infinite; }}
+div.maskot img {{ width:100%; height:100%; object-fit:cover; scale:1.04; animation:nefes 2.6s ease-in-out calc(var(--t, 0) * -1s) 400 both; }}
+div.maskot.devam {{ animation:none; }}
+div.maskot.poz-degisti > img:first-child {{ animation:nefes 2.6s ease-in-out calc(var(--t, 0) * -1s) 400 both, poz-al .42s cubic-bezier(.3,1.4,.5,1) backwards; }}
+div.maskot .onceki {{ position:absolute; inset:0; animation:son .2s ease-out both; }}
 .maskot-blender-ana {{ inset:auto auto 430px 50%; transform:translateX(-50%); width:1020px; height:1020px; object-fit:contain; z-index:2;
   background:transparent; border:0; border-radius:0;
   filter:drop-shadow(0 24px 40px rgba(0,0,0,.45)); }}
@@ -1306,28 +1341,30 @@ em {{ font-style:normal; color:var(--kirmizi); }}
   animation:none; }}
 .karma .kart {{ backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); box-shadow:0 20px 50px rgba(0,0,0,.35); }}
 .karma .altyazi span {{ background:rgba(10,16,28,.88); color:#fff; border:2px solid rgba(255,255,255,.14); backdrop-filter:blur(10px); }}
-.karma .altyazi em {{ color:#5ef2dc; text-shadow:0 0 18px rgba(94,242,220,.45); display:inline-block; transform:scale(1.04); }}
+.karma {{ --alt-vurgu:#5ef2dc; --alt-golge:0 0 18px rgba(94,242,220,.45); }}
 
 .altyazi {{ bottom:auto; {altyazi_konum}; z-index:4; display:flex; justify-content:center; align-items:flex-start; }}
 .altyazi span {{ padding:16px 38px; border-radius:28px; background:var(--kart); font-size:{altyazi_boyut}px;
   max-width:920px; text-align:center; line-height:1.15; overflow-wrap:anywhere;
   font-weight:850; letter-spacing:-.01em; box-shadow:0 12px 32px rgba(0,0,0,.22);
   animation:altyazi-pop .16s cubic-bezier(.2,.9,.3,1.2) both; }}
-.altyazi em {{ color:var(--mavi); display:inline-block; transform:scale(1.04); }}
+.altyazi i {{ font-style:normal; display:inline-block; animation:kelime var(--b) steps(1) var(--a); }}
+@keyframes kelime {{ from, to {{ color:var(--alt-vurgu, var(--mavi)); transform:scale(var(--alt-olcek, 1.04)); text-shadow:var(--alt-golge, none); }} }}
 
 /* Altyazı stilleri */
 .stil-dis_cizgi .altyazi span {{ background:transparent !important; border:0 !important; box-shadow:none !important;
   color:#fff !important; -webkit-text-stroke:3px #0b1020; paint-order:stroke fill; word-spacing:.1em;
   text-shadow:0 6px 18px rgba(0,0,0,.85); }}
-.stil-dis_cizgi .altyazi em {{ color:#FFE033 !important; }}
+.stil-dis_cizgi {{ --alt-vurgu:#FFE033; }}
 .stil-minimal .altyazi span {{ background:rgba(12,16,24,.56) !important; color:#fff !important; border:1px solid rgba(255,255,255,.22) !important;
   backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); font-weight:700; border-radius:18px; padding:12px 30px; }}
-.stil-minimal .altyazi em {{ color:#6EE7F9 !important; }}
+.stil-minimal {{ --alt-vurgu:#6EE7F9; }}
 .stil-hormozi .altyazi span {{ background:transparent !important; border:0 !important; box-shadow:none !important;
   color:#FFFFFF !important; text-transform:uppercase; font-weight:950; letter-spacing:.03em; word-spacing:.18em;
   -webkit-text-stroke:4px #000000; paint-order:stroke fill;
   text-shadow:0 8px 0 #000, 0 14px 28px rgba(0,0,0,.75); }}
-.stil-hormozi .altyazi em {{ color:#FFE033 !important; transform:scale(1.1); margin:0 .06em; }}
+.stil-hormozi {{ --alt-vurgu:#FFE033; --alt-olcek:1.1; }}
+.stil-hormozi .altyazi i {{ margin:0 .06em; }}
 
 /* Marka filigranı */
 .marka-filigran {{ position:absolute; top:38px; right:42px; z-index:10; pointer-events:none;
@@ -1345,6 +1382,9 @@ em {{ font-style:normal; color:var(--kirmizi); }}
 .oran-16x9 .maskot-blender-video, .oran-16x9 .maskot-blender-orta {{ left:auto; transform:none; right:80px; bottom:100px; width:460px; height:460px; }}
 .oran-16x9 .altyazi {{ top:auto !important; bottom:72px !important; }}
 .oran-16x9 .altyazi span {{ max-width:1460px; }}
+/* 9:16: altyazı TikTok/Reels/Shorts güvenli alanında kalsın (x 120-888 px; sağdaki düğme sütunu) */
+.oran-9x16 .altyazi {{ padding:0 192px 0 120px; }}
+.oran-9x16 .altyazi span {{ max-width:768px; }}
 
 /* 1:1 Kare (1080x1080) yerleşimi */
 .oran-1x1 .kart {{ top:calc(90px + var(--kart-ust-pay) * 0.35); max-width:920px; }}
@@ -1371,8 +1411,11 @@ em {{ font-style:normal; color:var(--kirmizi); }}
 """
 
 if __name__ == "__main__":
+    # Doğrudan komut satırından (cp1254 konsol/yönlendirme) çalışınca alt süreç çıktısındaki işaretler çökertmesin
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")  # alt süreçler (ses.py) de UTF-8 yazsın
     assert vurgu("<b> *48 saat*") == "&lt;b&gt; <em>48 saat</em>"
-    assert altyazi_klipleri([("a", 0, .2), ("b", .2, .4), ("c", .4, .6), ("d", .6, .8)]).count('class="clip') == 4
+    assert altyazi_klipleri([("a", 0, .2), ("b", .2, .4), ("c", .4, .6), ("d", .6, .8)]).count('class="clip') == 2
     assert kart_coz("liste", "Dikkat | bir | iki") == {"tur": "liste", "baslik": "Dikkat", "maddeler": ["bir", "iki"]}
     assert kart_coz("sayi", "8 GB | ekran kartı") == {"tur": "sayi", "ust": "8 GB", "alt": "ekran kartı"}
     h = hizala([("görselleri", 0, .5), ("Effluax,", .5, 1), ("müziği", 1, 1.4), ("İzlediğiniz", 3, 3.5)],

@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -29,36 +30,49 @@ def telaffuz_denetcisi():
     from faster_whisper import WhisperModel
     from uretim.montaj import WHISPER_MODEL
     from uretim.qa import metin_ortusme
-    model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+    # Yarı çekirdek: aynı anda ekran kartını besleyen VoxCPM döngüsüne de işlemci kalsın
+    model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8", cpu_threads=max(2, (os.cpu_count() or 4) // 2))
 
     def denetle(wav, sr, metin):
         ses16 = librosa.resample(np.asarray(wav, dtype=np.float32), orig_sr=sr, target_sr=16000)
-        duyulan = " ".join(s.text for s in model.transcribe(ses16, language="tr", vad_filter=True)[0]).strip()
+        # Telaffuz için açgözlü çözüm (beam 1) ve zaman damgasız çıktı yeterli; işlemcide birkaç kat hızlı
+        parcalar, _ = model.transcribe(ses16, language="tr", vad_filter=True, beam_size=1,
+                                       without_timestamps=True, condition_on_previous_text=False)
+        duyulan = " ".join(s.text for s in parcalar).strip()
         ort = metin_ortusme(metin, duyulan)
-        print(
-            f"  telaffuz %{ort['oran'] * 100:.0f}" + (f", eksik: {', '.join(ort['eksik'][:5])}" if ort["eksik"] else ""),
-            flush=True,
-        )
         return {"oran": ort["oran"], "eksik": ort["eksik"], "duyulan": duyulan, "supheli": ort["oran"] < TELAFFUZ_ESIK}
 
     return denetle
 
 
-def _parcalari_uret(model, sr, parca_metin, ses_yolu, stil, deneme, adim, cfg, esik_db, etiket="", denetci=None):
+def _deneme_uret(model, sr, parca_metin, ses_yolu, stil, adim, cfg, etiket, no, deneme):
+    """VoxCPM2 ile tek bir okuma denemesi; (wav, temizlik dB) döndürür."""
     girdi = f"({stil}){parca_metin}" if (stil and not ses_yolu) else parca_metin
+    print(f"Ses üretiliyor{etiket} (deneme {no}/{deneme})...", flush=True)
+    kwargs = {"text": girdi, "cfg_value": float(cfg), "inference_timesteps": int(adim)}
+    if ses_yolu:
+        kwargs["reference_wav_path"] = ses_yolu
+        ornek = ses_metni(ses_yolu)
+        if ornek:  # kayıt + metni: VoxCPM'in devam modu, sahneler arasında ses çok daha tutarlı kalır
+            kwargs.update(prompt_wav_path=ses_yolu, prompt_text=ornek)
+    wav = np.asarray(model.generate(**kwargs), dtype=np.float32)
+    puan = temizlik_db(wav, sr)
+    print(f"Deneme {no}{etiket}: {len(wav) / sr:.1f} sn, {puan:.1f} dB", flush=True)
+    return wav, puan
+
+
+def _parcalari_uret(model, sr, parca_metin, ses_yolu, stil, deneme, adim, cfg, esik_db, etiket="", denetci=None, ilk=None):
+    """En iyi denemeyi seçer. ilk=(wav, puan, telaffuz): önceden (paralel turda) üretilmiş birinci deneme."""
     en_iyi, en_iyi_anahtar = None, None
     for i in range(max(1, int(deneme))):
-        print(f"Ses üretiliyor{etiket} (deneme {i + 1}/{deneme})...", flush=True)
-        kwargs = {"text": girdi, "cfg_value": float(cfg), "inference_timesteps": int(adim)}
-        if ses_yolu:
-            kwargs["reference_wav_path"] = ses_yolu
-            ornek = ses_metni(ses_yolu)
-            if ornek:  # kayıt + metni: VoxCPM'in devam modu, sahneler arasında ses çok daha tutarlı kalır
-                kwargs.update(prompt_wav_path=ses_yolu, prompt_text=ornek)
-        wav = model.generate(**kwargs)
-        puan = temizlik_db(wav, sr)
-        print(f"Deneme {i + 1}{etiket}: {len(wav) / sr:.1f} sn, {puan:.1f} dB", flush=True)
-        tel = denetci(wav, sr, parca_metin) if denetci else {"oran": 1.0, "eksik": [], "duyulan": "", "supheli": False}
+        if i == 0 and ilk is not None:
+            wav, puan, tel = ilk
+        else:
+            wav, puan = _deneme_uret(model, sr, parca_metin, ses_yolu, stil, adim, cfg, etiket, i + 1, deneme)
+            tel = denetci(wav, sr, parca_metin) if denetci else {"oran": 1.0, "eksik": [], "duyulan": "", "supheli": False}
+        if denetci:  # ana iş parçacığında yazılır: arka plandaki denetimin çıktısı ilerleme çubuğuna karışmasın
+            print(f"  telaffuz{etiket} (deneme {i + 1}) %{tel['oran'] * 100:.0f}"
+                  + (f", eksik: {', '.join(tel['eksik'][:5])}" if tel["eksik"] else ""), flush=True)
         oran = tel["oran"]
         anahtar = (oran >= TELAFFUZ_ESIK, puan >= esik_db, oran, puan)  # önce doğru okuma, sonra temizlik
         if en_iyi is None or anahtar > en_iyi_anahtar:
@@ -133,8 +147,22 @@ def ses_uret(
     toplam_deneme = 0
     bosluk = np.zeros(int(sr * float(bosluk_sn)), dtype=np.float32)
 
+    def _etiket(idx):
+        return f" [parça {idx + 1}/{len(parcalar)}]" if len(parcalar) > 1 else ""
+
+    # 1. tur: her parçanın ilk okuması ekran kartında art arda üretilir; telaffuz denetimi işlemcide arka planda
+    # yürür (ekran kartı beklemez). Sorunlu çıkan parçalar aşağıdaki döngüde yeniden okunur.
+    ilkler = {}
+    if denetci and gerekli_indeksler:
+        with ThreadPoolExecutor(max_workers=1) as havuz:
+            isler = {}
+            for idx in gerekli_indeksler:
+                wav, puan = _deneme_uret(model, sr, parcalar[idx], ses_yolu, stil, adim, cfg, _etiket(idx), 1, deneme)
+                isler[idx] = (wav, puan, havuz.submit(denetci, wav, sr, parcalar[idx]))
+            ilkler = {idx: (w, p, f.result()) for idx, (w, p, f) in isler.items()}
+
     for idx, p_metin in enumerate(parcalar):
-        etiket = f" [parça {idx + 1}/{len(parcalar)}]" if len(parcalar) > 1 else ""
+        etiket = _etiket(idx)
         if idx in onayli:
             wav, _ = _wav_oku(onayli[idx], hedef_sr=sr)
             puan = temizlik_db(wav, sr)
@@ -144,9 +172,8 @@ def ses_uret(
         else:
             wav, puan, d_say, tel = _parcalari_uret(
                 model, sr, p_metin, ses_yolu, stil, deneme, adim, cfg, esik_db,
-                etiket=etiket, denetci=denetci,
+                etiket=etiket, denetci=denetci, ilk=ilkler.get(idx),
             )
-            wav = np.asarray(wav, dtype=np.float32)
 
         if parca_klasor:
             p_yol = os.path.join(parca_klasor, f"parca_{idx:02d}.wav")
