@@ -3,10 +3,12 @@
 Kullanım:
     python uretim/gorsel.py "<istem>" cikti.png [genislik yukseklik]
     python uretim/gorsel.py --istem "<istem>" --cikti cikti.png [--genislik 768 --yukseklik 1344 --adim 4 --tohum 42]
+    python uretim/gorsel.py --toplu isler.json   # [{"istem","cikti_yolu","genislik","yukseklik","adim","rehber","tohum"}, ...]
 
 Ayrı süreç olarak çalışır; bitince belleğin tamamı boşalır (16 GB RAM, 8 GB ekran kartı).
 """
 import argparse
+import json
 import os
 import sys
 import time
@@ -22,36 +24,46 @@ def _yuvarla_16(deger):
     return max(64, (int(deger) // 16) * 16)
 
 
-def gorsel_uret(istem, cikti_yolu, genislik=768, yukseklik=1344, adim=4, rehber=1.0, tohum=None, referans=None):
-    """FLUX.2 klein 4B ile görsel üretip PNG olarak kaydeder."""
-    istem = (istem or "").strip()
-    if not istem:
-        raise ValueError("Görsel istemi boş.")
-
+def _pipe_yukle():
     import torch
     from diffusers import Flux2KleinPipeline
     from uretim.donanim import donanim_tespit, torch_hiz_ac
 
     torch_hiz_ac()
     profil = donanim_tespit(tazele=True)
-    gen = _yuvarla_16(genislik)
-    yuk = _yuvarla_16(yukseklik)
-    tohum = int(time.time()) if tohum is None or int(tohum) < 0 else int(tohum)
-    t0 = time.time()
-
     try:
         pipe = Flux2KleinPipeline.from_pretrained(MODEL, dtype=torch.bfloat16, local_files_only=True)
     except Exception:
         pipe = Flux2KleinPipeline.from_pretrained(MODEL, dtype=torch.bfloat16)
 
     off = profil["flux"]["offload"]
+    if off == "model" and profil["vram_gb"] < 11.5:
+        # bf16 dönüştürücü (~8 GB) 8 GB karta sığmıyor, paylaşımlı belleğe taşıp 704x1280'de kare başına ~4-5 dk
+        # sürüyordu; fp8 depolama + bf16 hesap ile ekran kartında kalır (Wan'da kullanılan yöntemle aynı)
+        pipe.transformer.enable_layerwise_casting(storage_dtype=torch.float8_e4m3fn, compute_dtype=torch.bfloat16)
     if off == "yok":
         pipe.to("cuda")
     elif off == "sequential":
         pipe.enable_sequential_cpu_offload()
     else:
         pipe.enable_model_cpu_offload()
+    return pipe
+
+
+def gorsel_uret(istem, cikti_yolu, genislik=768, yukseklik=1344, adim=4, rehber=1.0, tohum=None, referans=None, pipe=None):
+    """FLUX.2 klein 4B ile görsel üretip PNG olarak kaydeder (pipe verilirse model yeniden yüklenmez)."""
+    istem = (istem or "").strip()
+    if not istem:
+        raise ValueError("Görsel istemi boş.")
+
+    import torch
     from PIL import Image
+
+    gen = _yuvarla_16(genislik)
+    yuk = _yuvarla_16(yukseklik)
+    tohum = int(time.time()) if tohum is None or int(tohum) < 0 else int(tohum)
+    t0 = time.time()
+    pipe = pipe or _pipe_yukle()
     ref = Image.open(referans).convert("RGB") if referans else None  # aynı karakteri korumak için
     resim = pipe(
         image=ref,
@@ -81,8 +93,16 @@ def gorsel_uret(istem, cikti_yolu, genislik=768, yukseklik=1344, adim=4, rehber=
     return sonuc
 
 
+def toplu_uret(isler):
+    """Birden çok ilk kareyi tek model yüklemesiyle üretir (sahne başına ~1 dk yükleme tasarrufu)."""
+    pipe = _pipe_yukle()
+    return [gorsel_uret(pipe=pipe, **i) for i in isler]
+
+
 def _argumanlari_oku(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "--toplu":
+        return argparse.Namespace(toplu=argv[1])
     if argv and not argv[0].startswith("-"):
         istem = argv[0]
         cikti = argv[1]
@@ -104,6 +124,10 @@ def _argumanlari_oku(argv=None):
 
 if __name__ == "__main__":
     args = _argumanlari_oku()
+    if getattr(args, "toplu", None):
+        with open(args.toplu, encoding="utf-8") as f:
+            sonuc_yaz({"isler": toplu_uret(json.load(f))})
+        sys.exit(0)
     bilgi = gorsel_uret(
         istem=args.istem,
         cikti_yolu=args.cikti,

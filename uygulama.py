@@ -912,6 +912,9 @@ def _video_uret(senaryo, konu, islem_turu="yeni", proje_klasor=None, yeniden_den
                     )
                 elif olay == "olcum":
                     _sure_olcum_ekle(ev.get("motor"), ev.get("sure_sn"))
+                elif olay == "uyari":
+                    log.guncelle(asama_aciklama=ev.get("mesaj") or "")
+                    log(ev.get("mesaj") or "")
                 return
 
             if re.search(r"Downloading|Fetching|model\.safetensors", temiz, re.IGNORECASE):
@@ -919,6 +922,8 @@ def _video_uret(senaryo, konu, islem_turu="yeni", proje_klasor=None, yeniden_den
                 log.guncelle(asama="indirme", asama_aciklama="Model indiriliyor…", olculmus_yuzde=None)
             elif "İstem kodlandı" in temiz or "encode_prompt" in temiz:
                 log.guncelle(asama_aciklama="Metin kodlanıyor…")
+            elif temiz.startswith(("Wan:", "LTX:", "FramePack:")):
+                log.guncelle(asama_aciklama=temiz[:160])
             elif re.match(r"^%\d+$", temiz):
                 log.guncelle(olculmus_yuzde=min(99, int(temiz[1:])))
             elif "Ses üretiliyor [parça " in temiz:

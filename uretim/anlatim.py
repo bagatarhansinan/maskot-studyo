@@ -554,7 +554,7 @@ def klip_parmak_izi_detay(sahne, sure, mod, varsayilan_motor="wan", *, en_boy="9
             for k in (
                 "fp_sure", "fp_adim", "fp_gs", "fp_tohum", "fp_teacache", "fp_koru_gb", "fp_crf",
                 "ltx_kare", "ltx_fps", "ltx_coz", "ltx_tohum",
-                "wan_kare", "wan_adim", "wan_rehber", "wan_fps", "wan_tohum", "wan_offload",
+                "wan_kare", "wan_adim", "wan_rehber", "wan_fps", "wan_tohum", "wan_offload", "wan_coz",
                 "ik_adim", "ik_rehber", "ik_tohum", "ik_coz", "bulut_sure",
             )
             if k in sahne
@@ -645,6 +645,168 @@ def klip_karari(
     return {"tekrar_kullan": True, "belirsiz": False, "gerekce": "Onaylı klip kullanılacak", "fp": fp, "detay": detay, "cozum": cozum}
 
 
+def _ilk_kare_ayari(sahne, konu, en_boy):
+    """Bir sahnenin ilk kare ve hareket istemi ile ilk kare çözünürlüğü (tek doğruluk kaynağı)."""
+    ilk_kare_istem = (sahne.get("ilk_kare") or sahne.get("video_istemi") or f"{konu}. {sahne['metin']}").strip()
+    motor = sahne.get("ilk_kare_motor") or "flux"
+    # FLUX varsayılanı Wan'ın 720p çalışma çözünürlüğü: ilk kare büyütülmeden kullanılır (bulanıklık yok)
+    varsayilan = (
+        {"9:16": (576, 1024), "16:9": (1024, 576), "1:1": (768, 768)}
+        if motor == "longcat"
+        else {"9:16": (704, 1280), "16:9": (1280, 704), "1:1": (960, 960)}
+    ).get(en_boy, (576, 1024) if motor == "longcat" else (704, 1280))
+    ik_coz = str(sahne.get("ik_coz") or "")
+    try:
+        w, h = (int(x) for x in ik_coz.split("x")) if "x" in ik_coz else varsayilan
+    except (ValueError, TypeError):
+        w, h = varsayilan
+    onayli = str(sahne.get("ilk_kare_dosya") or "").strip()
+    if not (onayli and os.path.isfile(onayli) and os.path.getsize(onayli) > 1024):
+        onayli = ""
+    hareket = (sahne.get("hareket") or sahne.get("video_istemi") or ilk_kare_istem).strip()
+    # Wan I2V istemde sahne tarifi de ister (özne + sahne + hareket); yoksa kareye olmayan öğeler (el, insan) ekliyor
+    wan = (str(sahne.get("video_istemi") or "").strip()
+           or (hareket if ilk_kare_istem in hareket else f"{hareket.rstrip('.')}. {ilk_kare_istem}"))
+    return {
+        "istem": ilk_kare_istem, "hareket": hareket, "wan_istem": wan,
+        "motor": motor, "genislik": w, "yukseklik": h, "onayli": onayli,
+    }
+
+
+_WAN_720P = {"9:16": "704x1280", "16:9": "1280x704", "1:1": "960x960"}
+
+
+def _wan_isi(sa, hiz_modu, resim, istem, kaynak, en_boy="9:16"):
+    """Bir sahnenin Wan ayarları (tek sahne komutu ve toplu iş için ortak)."""
+    is_ = {
+        "resim_yolu": resim, "istem": istem, "cikti_yolu": kaynak,
+        "kare": int(sa.get("wan_kare") or (33 if hiz_modu == "hizli" else 49)),
+        "adim": int(sa.get("wan_adim") or (12 if hiz_modu == "hizli" else 16)),
+        "rehber": float(sa.get("wan_rehber") if sa.get("wan_rehber") is not None else 5.0),
+        "fps": int(sa.get("wan_fps") or 24),
+        "tohum": int(sa.get("wan_tohum") if sa.get("wan_tohum") is not None else -1),
+        "offload": "model" if sa.get("wan_offload") == "model" else "group",
+    }
+    # Dengeli: TI2V-5B'nin eğitildiği 720p (8 GB'ta ~14 sn/adım, ölçüldü); hızlı: 480p (~5,5 sn/adım)
+    coz = str(sa.get("wan_coz") or (_WAN_720P.get(en_boy, "") if hiz_modu != "hizli" else ""))
+    if "x" in coz:
+        w, h = coz.split("x", 1)
+        is_["genislik"], is_["yukseklik"] = int(w), int(h)
+    return is_
+
+
+def _wan_komutu(is_):
+    komut = [TTS_PY, os.path.join(KOK, "uretim", "video.py"), "--resim", is_["resim_yolu"],
+             "--istem", is_["istem"], "--cikti", is_["cikti_yolu"],
+             "--kare", str(is_["kare"]), "--adim", str(is_["adim"]), "--rehber", str(is_["rehber"]),
+             "--fps", str(is_["fps"]), "--tohum", str(is_["tohum"]), "--offload", is_["offload"]]
+    if "genislik" in is_:
+        komut += ["--genislik", str(is_["genislik"]), "--yukseklik", str(is_["yukseklik"])]
+    return komut
+
+
+def _toplu_on_hazirlik(sahneler, zamanlar, varlik, konu, calis, mod, varsayilan_motor, onbellek,
+                       yeniden_dene_sahne, klip_bilgisi, en_boy, hiz_modu):
+    """Üretilecek sahnelerin FLUX ilk karelerini tek model yüklemesiyle çizer, Wan istemlerini tek seferde kodlar.
+
+    Her sahnede modeli yeniden yüklemek (FLUX ~1 dk, Wan metin kodlayıcı ~2 dk) asıl darboğazdı.
+    Dönüş: ilk karesi hazırlanmış sahne sıra numaraları.
+    """
+    flux_isler, wan_istemler, sahne_no, wan_adaylar = [], [], [], []
+    for i, (sahne, (_, sure)) in enumerate(zip(sahneler, zamanlar)):
+        karar = klip_karari(sahne, i, sure, mod, varsayilan_motor, varlik, onbellek,
+                            yeniden_dene_sahne=yeniden_dene_sahne, klip_bilgisi=klip_bilgisi,
+                            en_boy=en_boy, hiz_modu=hiz_modu)
+        motor = karar["cozum"]["motor"]
+        if karar["tekrar_kullan"] or karar["cozum"]["kaynak"] != "motor" or motor not in ("wan", "ltx", "framepack"):
+            continue
+        ik = _ilk_kare_ayari(sahne, konu, en_boy)
+        resim = os.path.join(varlik, f"klip_{i}_referans.png")
+        if motor == "wan":
+            if not wan_istemler:
+                wan_ilk = i
+            wan_istemler.append(ik["wan_istem"])
+            if ik["onayli"] or ik["motor"] == "flux":
+                wan_adaylar.append((i, _wan_isi(sahne, hiz_modu, resim, ik["wan_istem"],
+                                                os.path.join(varlik, f"klip_{i}_kaynak.mp4"), en_boy)))
+        if ik["onayli"] or ik["motor"] != "flux":
+            continue
+        flux_isler.append({
+            "istem": ik["istem"] + ", no text",
+            "cikti_yolu": resim,
+            "genislik": ik["genislik"], "yukseklik": ik["yukseklik"],
+            "adim": int(sahne.get("ik_adim") or 4),
+            "rehber": float(sahne.get("ik_rehber") if sahne.get("ik_rehber") is not None else 1.0),
+            "tohum": int(sahne.get("ik_tohum") if sahne.get("ik_tohum") is not None else -1),
+        })
+        sahne_no.append(i)
+
+    if flux_isler:
+        _durum_yaz("asama", asama=f"gorsel_{sahne_no[0] + 1}", sahne=sahne_no[0] + 1, toplam=len(sahneler), motor="flux",
+                   aciklama=f"{len(flux_isler)} sahnenin ilk karesi çiziliyor (FLUX, tek yükleme)")
+        print(f"İlk kareler: {len(flux_isler)} sahne tek FLUX yüklemesiyle çiziliyor…", flush=True)
+        is_dosya = os.path.join(varlik, "ilk_kare_isleri.json")
+        with open(is_dosya, "w", encoding="utf-8") as f:
+            json.dump(flux_isler, f, ensure_ascii=False)
+        calis([TTS_PY, os.path.join(KOK, "uretim", "gorsel.py"), "--toplu", is_dosya])
+        for i in sahne_no:
+            _durum_yaz("asama_sonuc", asama=f"gorsel_{i+1}", durum="tamamlandi", sahne=i + 1, motor="flux")
+    if wan_istemler:
+        _durum_yaz("asama", asama=f"klip_{wan_ilk + 1}", sahne=wan_ilk + 1, toplam=len(sahneler), motor="wan",
+                   aciklama="Wan hareket istemleri kodlanıyor (önbellekte olanlar atlanır, ilk seferde ~1-2 dk)")
+        is_dosya = os.path.join(varlik, "wan_istemler.json")
+        with open(is_dosya, "w", encoding="utf-8") as f:
+            json.dump(wan_istemler, f, ensure_ascii=False)
+        calis([TTS_PY, os.path.join(KOK, "uretim", "video.py"), "--kodla", is_dosya])
+
+    wan_hazir = set()
+    if len(wan_adaylar) >= 2:
+        # Wan modeli her sahnede yeniden yüklenmesin (~1 dk/sahne); hata olursa sahneler tek tek denenir
+        for i, is_ in wan_adaylar:
+            ik = _ilk_kare_ayari(sahneler[i], konu, en_boy)
+            if ik["onayli"]:
+                shutil.copyfile(ik["onayli"], is_["resim_yolu"])
+            if os.path.isfile(is_["cikti_yolu"]):
+                os.remove(is_["cikti_yolu"])  # eski çalışmadan kalan ham klip "hazır" sayılmasın
+        _durum_yaz("asama", asama=f"klip_{wan_adaylar[0][0] + 1}", sahne=wan_adaylar[0][0] + 1, toplam=len(sahneler), motor="wan",
+                   aciklama=f"{len(wan_adaylar)} sahne Wan 2.2 ile hareketlendiriliyor (tek yükleme)")
+        print(f"Wan: {len(wan_adaylar)} sahne tek model yüklemesiyle üretiliyor…", flush=True)
+        is_dosya = os.path.join(varlik, "wan_isler.json")
+        with open(is_dosya, "w", encoding="utf-8") as f:
+            json.dump([is_ for _, is_ in wan_adaylar], f, ensure_ascii=False)
+        try:
+            calis([TTS_PY, os.path.join(KOK, "uretim", "video.py"), "--toplu", is_dosya])
+        except RuntimeError as hata:
+            print(f"Toplu Wan üretimi tamamlanamadı, eksik sahneler tek tek denenecek: {str(hata)[-300:]}", flush=True)
+        wan_hazir = {i for i, is_ in wan_adaylar
+                     if os.path.isfile(is_["cikti_yolu"]) and os.path.getsize(is_["cikti_yolu"]) > 1024}
+    return set(sahne_no), wan_hazir
+
+
+_BELLEK_HATALARI = ("out of memory", "outofmemoryerror", "cuda error: out of memory", "not enough memory",
+                    "defaultcpuallocator", "memoryerror", "paging file is too small", "os error 1455")
+
+
+def bellek_hatasi_mi(metin):
+    """Alt süreç çıktısında ekran kartı/RAM yetersizliği izi var mı?"""
+    m = (metin or "").lower()
+    return any(k in m for k in _BELLEK_HATALARI)
+
+
+def dusuk_bellek_profili(motor, hata_metni, en_boy="9:16"):
+    """Bellek hatasında tek seferlik yeniden deneme için daha hafif sahne ayarı; uygun değilse None."""
+    if not bellek_hatasi_mi(hata_metni):
+        return None
+    if motor == "wan":
+        coz = {"9:16": "480x832", "16:9": "832x480", "1:1": "640x640"}.get(en_boy, "480x832")  # 720p → 480p
+        return {"wan_kare": 33, "wan_coz": coz, "wan_offload": "group"}
+    if motor == "ltx":
+        return {"ltx_kare": 33}
+    if motor == "framepack":
+        return {"fp_koru_gb": 6.0, "fp_teacache": True}
+    return None
+
+
 _NVENC_VAR = None
 
 
@@ -688,6 +850,10 @@ def sahne_kliplerini_hazirla(
     onbellek_klip = (onbellek or {}).setdefault("klip", {})
     oran = EN_BOY_ORANLARI.get(en_boy, EN_BOY_ORANLARI["9:16"])
     hedef_w, hedef_h = oran["genislik"], oran["yukseklik"]
+
+    on_kareler, wan_hazir = (_toplu_on_hazirlik(sahneler, zamanlar, varlik, konu, calis, mod, varsayilan_motor,
+                                                onbellek, yeniden_dene_sahne, klip_bilgisi, en_boy, hiz_modu)
+                             if uretilebilir else (set(), set()))
 
     for i, (sahne, (_, sure)) in enumerate(zip(sahneler, zamanlar)):
         karar = klip_karari(
@@ -760,21 +926,12 @@ def sahne_kliplerini_hazirla(
                     log_cb=lambda m: print(m, flush=True),
                 )
             else:
-                ilk_kare_istem = (sahne.get("ilk_kare") or sahne.get("video_istemi") or f"{konu}. {sahne['metin']}").strip()
-                hareket_istem = (sahne.get("hareket") or sahne.get("video_istemi") or ilk_kare_istem).strip()
-                onayli_kare = str(sahne.get("ilk_kare_dosya") or "").strip()
-                ilk_kare_motor = sahne.get("ilk_kare_motor") or "flux"
-                ik_coz = str(sahne.get("ik_coz") or "")
-                ik_varsayilan = (
-                    {"9:16": (576, 1024), "16:9": (1024, 576), "1:1": (768, 768)}
-                    if ilk_kare_motor == "longcat"
-                    else {"9:16": (432, 768), "16:9": (768, 432), "1:1": (640, 640)}
-                ).get(en_boy, (576, 1024) if ilk_kare_motor == "longcat" else (432, 768))
-                try:
-                    ik_w, ik_h = (int(x) for x in ik_coz.split("x")) if "x" in ik_coz else ik_varsayilan
-                except (ValueError, TypeError):
-                    ik_w, ik_h = ik_varsayilan
-                if onayli_kare and os.path.isfile(onayli_kare) and os.path.getsize(onayli_kare) > 1024:
+                ik = _ilk_kare_ayari(sahne, konu, en_boy)
+                ilk_kare_istem, hareket_istem, onayli_kare = ik["istem"], ik["hareket"], ik["onayli"]
+                ilk_kare_motor, ik_w, ik_h = ik["motor"], ik["genislik"], ik["yukseklik"]
+                if i in on_kareler:
+                    pass  # ilk kare toplu FLUX adımında üretildi
+                elif onayli_kare:
                     shutil.copyfile(onayli_kare, resim)
                     _durum_yaz("asama_sonuc", asama=f"gorsel_{i+1}", durum="onbellek", sahne=i + 1,
                                motor=ilk_kare_motor, gerekce="Onaylı ilk kare kullanılacak")
@@ -804,58 +961,68 @@ def sahne_kliplerini_hazirla(
                     ])
                     _durum_yaz("asama_sonuc", asama=f"gorsel_{i+1}", durum="tamamlandi", sahne=i + 1, motor="flux")
 
-                if motor == "ltx":
-                    _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="ltx",
-                               aciklama=f"{i+1}. sahne hareketlendiriliyor (LTX-Video 2B)")
-                    from uretim.ek_motor import ltx_uret
-                    ltx_vars = {"9:16": (288, 512), "16:9": (512, 288), "1:1": (512, 512)}.get(en_boy, (288, 512))
-                    ltx_coz = str(sahne.get("ltx_coz") or "")
+                def _hareketlendir(sa):
+                    if motor == "ltx":
+                        _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="ltx",
+                                   aciklama=f"{i+1}. sahne hareketlendiriliyor (LTX-Video 2B)")
+                        from uretim.ek_motor import ltx_uret
+                        ltx_vars = {"9:16": (288, 512), "16:9": (512, 288), "1:1": (512, 512)}.get(en_boy, (288, 512))
+                        ltx_coz = str(sa.get("ltx_coz") or "")
+                        try:
+                            lw, lh = (int(x) for x in ltx_coz.split("x")) if "x" in ltx_coz else ltx_vars
+                        except (ValueError, TypeError):
+                            lw, lh = ltx_vars
+                        ltx_uret(
+                            calis, resim, hareket_istem, kaynak,
+                            genislik=lw, yukseklik=lh,
+                            kare=int(sa.get("ltx_kare") or 49),
+                            fps=int(sa.get("ltx_fps") or 24),
+                            tohum=int(sa.get("ltx_tohum") if sa.get("ltx_tohum") is not None else 42),
+                        )
+                    elif motor == "framepack":
+                        _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="framepack",
+                                   aciklama=f"{i+1}. sahne hareketlendiriliyor (FramePack)")
+                        from uretim.ek_motor import framepack_uret
+                        fp_adim = int(sa.get("fp_adim") or (16 if hiz_modu == "hizli" else 20))
+                        fp_sure = float(sa.get("fp_sure") or 1.0)
+                        fp_gs = float(sa.get("fp_gs") if sa.get("fp_gs") is not None else 10.0)
+                        fp_tohum = int(sa.get("fp_tohum") if sa.get("fp_tohum") is not None else 42)
+                        fp_teacache = bool(sa.get("fp_teacache", True))
+                        fp_koru_gb = float(sa.get("fp_koru_gb") if sa.get("fp_koru_gb") is not None else -1.0)
+                        fp_crf = int(sa.get("fp_crf") or 18)
+                        framepack_uret(
+                            calis, resim, hareket_istem, kaynak,
+                            sure=fp_sure, adim=fp_adim,
+                            tohum=fp_tohum, gs=fp_gs, teacache=fp_teacache,
+                            bellek_koru_gb=fp_koru_gb, crf=fp_crf,
+                        )
+                    elif motor == "wan":
+                        _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="wan",
+                                   aciklama=f"{i+1}. sahne hareketlendiriliyor (Wan 2.2)")
+                        print(f"Klip {i+1}/{len(sahneler)}: hareket üretiliyor (Wan)…", flush=True)
+                        if i in wan_hazir and os.path.isfile(kaynak) and os.path.getsize(kaynak) > 1024:
+                            return  # toplu Wan adımında üretildi
+                        calis(_wan_komutu(_wan_isi(sa, hiz_modu, resim, ik["wan_istem"], kaynak, en_boy)))
+                    else:
+                        raise RuntimeError(f"Desteklenmeyen hareket motoru: {motor}")
+                try:
+                    _hareketlendir(sahne)
+                except RuntimeError as hata:
+                    dusuk = dusuk_bellek_profili(motor, str(hata), en_boy)
+                    if dusuk is None:
+                        raise
+                    print(f"Klip {i+1}: ekran kartı belleği yetmedi, daha hafif ayarla yeniden deneniyor ({dusuk}).", flush=True)
+                    _durum_yaz("uyari", sahne=i + 1, motor=motor,
+                               mesaj=f"{i+1}. sahne: bellek yetmedi, düşük profille yeniden deneniyor")
                     try:
-                        lw, lh = (int(x) for x in ltx_coz.split("x")) if "x" in ltx_coz else ltx_vars
-                    except (ValueError, TypeError):
-                        lw, lh = ltx_vars
-                    ltx_uret(
-                        calis, resim, hareket_istem, kaynak,
-                        genislik=lw, yukseklik=lh,
-                        kare=int(sahne.get("ltx_kare") or 49),
-                        fps=int(sahne.get("ltx_fps") or 24),
-                        tohum=int(sahne.get("ltx_tohum") if sahne.get("ltx_tohum") is not None else 42),
-                    )
-                elif motor == "framepack":
-                    _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="framepack",
-                               aciklama=f"{i+1}. sahne hareketlendiriliyor (FramePack)")
-                    from uretim.ek_motor import framepack_uret
-                    fp_adim = int(sahne.get("fp_adim") or (16 if hiz_modu == "hizli" else 20))
-                    fp_sure = float(sahne.get("fp_sure") or 1.0)
-                    fp_gs = float(sahne.get("fp_gs") if sahne.get("fp_gs") is not None else 10.0)
-                    fp_tohum = int(sahne.get("fp_tohum") if sahne.get("fp_tohum") is not None else 42)
-                    fp_teacache = bool(sahne.get("fp_teacache", True))
-                    fp_koru_gb = float(sahne.get("fp_koru_gb") if sahne.get("fp_koru_gb") is not None else -1.0)
-                    fp_crf = int(sahne.get("fp_crf") or 18)
-                    framepack_uret(
-                        calis, resim, hareket_istem, kaynak,
-                        sure=fp_sure, adim=fp_adim,
-                        tohum=fp_tohum, gs=fp_gs, teacache=fp_teacache,
-                        bellek_koru_gb=fp_koru_gb, crf=fp_crf,
-                    )
-                elif motor == "wan":
-                    _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="wan",
-                               aciklama=f"{i+1}. sahne hareketlendiriliyor (Wan 2.2)")
-                    print(f"Klip {i+1}/{len(sahneler)}: hareket üretiliyor (Wan)…", flush=True)
-                    wan_kare = str(int(sahne.get("wan_kare") or (33 if hiz_modu == "hizli" else 49)))
-                    wan_adim = str(int(sahne.get("wan_adim") or (12 if hiz_modu == "hizli" else 20)))
-                    wan_rehber = str(float(sahne.get("wan_rehber") if sahne.get("wan_rehber") is not None else 5.0))
-                    wan_fps = str(int(sahne.get("wan_fps") or 24))
-                    wan_tohum = str(int(sahne.get("wan_tohum") if sahne.get("wan_tohum") is not None else -1))
-                    wan_off = "model" if sahne.get("wan_offload") == "model" else "group"
-                    calis([
-                        TTS_PY, os.path.join(moduller, "video.py"), "--resim", resim,
-                        "--istem", hareket_istem, "--cikti", kaynak,
-                        "--kare", wan_kare, "--adim", wan_adim, "--rehber", wan_rehber,
-                        "--fps", wan_fps, "--tohum", wan_tohum, "--offload", wan_off,
-                    ])
-                else:
-                    raise RuntimeError(f"Desteklenmeyen hareket motoru: {motor}")
+                        _hareketlendir({**sahne, **dusuk})
+                    except RuntimeError as hata2:
+                        if bellek_hatasi_mi(str(hata2)):
+                            raise RuntimeError(
+                                f"{i+1}. sahne ({motor}) düşük profilde de belleğe sığmadı. Diğer GPU programlarını "
+                                "(oyun, tarayıcı sekmeleri, başka üretim) kapatıp tekrar dene ya da kare sayısını azalt."
+                            ) from hata2
+                        raise
             _durum_yaz("olcum", motor=motor, sure_sn=round(time.time() - t_klip, 1), sahne=i + 1)
         else:
             _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="mp4",

@@ -31,6 +31,22 @@ LTX_GEREKLI_PAKETLER = (
 # Hafif ortam kontrolü önbelleği: (python_yol, python_mtime, cfg_mtime) -> eksik paket listesi
 _LTX_PAKET_ONBELLEK = {}
 
+# Model ağırlıklarının lisansı (kaynaklar: docs/gelistirme_raporlari/2_video_motoru.md).
+# Kullanıcı kuralı: yalnız MIT/Apache-2.0 ticari kullanıma serbest sayılır.
+_LISANS = {
+    "apache": {"lisans": "Apache-2.0", "ticari_serbest": True, "lisans_uyari": ""},
+    "ltx": {
+        "lisans": "LTX-Video Open Weights License",
+        "ticari_serbest": False,
+        "lisans_uyari": "Ticari kullanım lisansı kısıtlı: yıllık geliri 10 milyon $ ve üstü şirketler ücretli lisans almalı; kullanım yasakları var.",
+    },
+    "hunyuan": {
+        "lisans": "Tencent Hunyuan Community License (+ FLUX.1 Redux dev görüntü kodlayıcı)",
+        "ticari_serbest": False,
+        "lisans_uyari": "Ticari kullanım lisansı kısıtlı: AB, Birleşik Krallık ve Güney Kore'de lisans geçersiz; görüntü kodlayıcı deposu ticari olmayan FLUX.1 [dev] lisanslı.",
+    },
+}
+
 MOTOR_BILGI = {
     "wan": {
         "ad": "Wan 2.2",
@@ -38,6 +54,8 @@ MOTOR_BILGI = {
         "aciklama": "Onaylı ilk kareyi Wan 2.2 ile hareketlendirir. Yüksek kalite, daha uzun sürer.",
         "gereksinimler": "Min. gereksinim: 8 GB VRAM (NVIDIA), 16 GB RAM, ~40 GB disk (FLUX/LongCat + Wan 2.2)",
         "gorsel_gerekli": True,
+        **_LISANS["apache"],
+        "ozet": "Önerilen · Süre: ~3 dk (hızlı) · ~8 dk (dengeli) /sahne · Kalite: yüksek · 8 GB VRAM",
     },
     "ltx": {
         "ad": "LTX-Video",
@@ -45,6 +63,8 @@ MOTOR_BILGI = {
         "aciklama": "Onaylı ilk kareyi LTX-Video 2B distilled modeliyle hızlıca hareketlendirir (8 GB VRAM uyumlu).",
         "gereksinimler": "Min. gereksinim: 8 GB VRAM (NVIDIA), 16 GB RAM, ~25 GB disk (LTX-Kurulum.bat)",
         "gorsel_gerekli": True,
+        **_LISANS["ltx"],
+        "ozet": "Süre: ~2-3 dk/sahne · Kalite: orta (288×512) · 8 GB VRAM",
     },
     "framepack": {
         "ad": "FramePack",
@@ -52,6 +72,8 @@ MOTOR_BILGI = {
         "aciklama": "Onaylı ilk kareyi FramePack (HunyuanVideo) ile akıcı biçimde hareketlendirir. Ayrı pencere açmadan panelden çalışır.",
         "gereksinimler": "Min. gereksinim: 8 GB VRAM (NVIDIA), 16 GB RAM, ~43 GB disk (motorlar/FramePack)",
         "gorsel_gerekli": True,
+        **_LISANS["hunyuan"],
+        "ozet": "Süre: ~8-13 dk/sahne · Kalite: yüksek, akıcı · 8 GB VRAM",
     },
     "blender": {
         "ad": "Blender 3B Stüdyo",
@@ -59,6 +81,10 @@ MOTOR_BILGI = {
         "aciklama": "Seçtiğin maskotu veya 3B robot kediyi Türkçe prompt ile sahneleyip ışık, podyum/neon dekor, renk ve kamera hareketiyle render eder.",
         "gereksinimler": "Min. gereksinim: Blender 4.2+, 8 GB RAM, ~1 GB disk (harici GPU gerekmez)",
         "gorsel_gerekli": False,
+        "lisans": "Blender GPL (render çıktısı serbest)",
+        "ticari_serbest": True,
+        "lisans_uyari": "",
+        "ozet": "Süre: ~1-3 dk/sahne · Kalite: 3B karakter · GPU gerekmez",
     },
 }
 
@@ -72,6 +98,10 @@ for _bm_id, _bm in BULUT_MOTORLAR.items():
         "gorsel_gerekli": False,
         "bulut": True,
         "maliyet_sn_usd": _bm["maliyet_sn_usd"],
+        "lisans": "Bulut hizmeti (sağlayıcının kullanım şartları)",
+        "ticari_serbest": None,
+        "lisans_uyari": "Ücretli bulut API: ticari kullanım sağlayıcının şartlarına bağlı.",
+        "ozet": f"Süre: ~1-3 dk/sahne · Kalite: çok yüksek · Ücretli (~${_bm['maliyet_sn_usd']:.2f}/sn)",
         "anahtarlar": list(_bm["anahtarlar"]),
     }
 
@@ -80,11 +110,13 @@ GORSEL_MOTOR_BILGI = {
         "ad": "FLUX.2 klein 4B",
         "kisa": "Hızlı ilk kare üretici (4 adım)",
         "gereksinimler": "8 GB VRAM, ~12 GB disk",
+        **_LISANS["apache"],
     },
     "longcat": {
         "ad": "LongCat-Image-Dev",
         "kisa": "Yüksek ayrıntılı ilk kare (20 adım, yavaş)",
         "gereksinimler": "8 GB VRAM, 16 GB RAM, ~29 GB disk",
+        **_LISANS["apache"],
     },
     "yukle": {
         "ad": "Kendi görselini yükle",
@@ -636,6 +668,10 @@ def gereksinim_kontrol(senaryo, durumlar=None):
             if kart.get("tur") == "gorsel" and kart.get("istem") and not os.path.isfile(kart["istem"]):
                 if not durumlar["temel"]["flux"]["uretime_hazir"]:
                     engeller.append(f"{i}. sahnedeki yapay zekâ görsel kartı için FLUX.2 klein 4B gerekli.")
+
+    for m in sorted(kullanilan):
+        if MOTOR_BILGI[m].get("ticari_serbest") is False:
+            uyarilar.append(f"{MOTOR_BILGI[m]['ad']}: {MOTOR_BILGI[m]['lisans_uyari']}")
 
     return {
         "engeller": list(dict.fromkeys(engeller)),

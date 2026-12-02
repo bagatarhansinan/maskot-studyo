@@ -154,6 +154,9 @@ body:not(.detayli) .detay { display: none !important; }
 .durum-rozet.hazir { background: #DCFCE7; color: #15803D; }
 .durum-rozet.uyari { background: var(--hardal-acik); color: #8A5400; }
 .durum-rozet.eksik { background: var(--hata-acik); color: var(--hata); }
+.motor-ozet { display: block; font-weight: 600; font-size: .82rem; margin-top: 4px; }
+.motor-lisans { display: block; font-size: .78rem; color: var(--soluk); }
+.motor-lisans.kisitli { color: var(--hata); font-weight: 600; }
 .motor-eksik { color: var(--hata); font-weight: 600; font-size: .82rem; }
 
 .maskot-izgara { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 16px; }

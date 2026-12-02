@@ -1,26 +1,38 @@
-"""Wan 2.2 TI2V-5B ile görselden video üretimi.
+"""Wan 2.2 TI2V-5B ile görselden video üretimi (Apache-2.0).
 
 Kullanım:
     python uretim/video.py resim.png "<hareket istemi>" cikti.mp4 [kare]
     python uretim/video.py --resim resim.png --istem "<hareket>" --cikti cikti.mp4 [--kare 49 --adim 20]
+    python uretim/video.py --kodla istemler.json      # istemleri önceden kodlayıp önbelleğe yazar
+    python uretim/video.py --toplu isler.json         # birden çok sahne, tek model yüklemesi
 
 16 GB RAM + 8 GB ekran kartına sığsın diye iki aşama:
-1) Alt süreçte metin kodlayıcı (~11 GB) işlemcide istemi kodlar, çıkışta bellek tamamen boşalır;
+1) Alt süreçte metin kodlayıcı (~11 GB) işlemcide istemleri kodlar, çıkışta bellek tamamen boşalır.
+   Gömmeler cikti/.prompt_onbellek altında saklanır; aynı istem (ve sabit negatif istem) bir daha kodlanmaz.
 2) Video modeli (~10 GB) fp8 + blok bazlı offload ile ekran kartında çalışır.
 """
 import argparse
+import json
 import os
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+KOK = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(KOK))
 
+from uretim.donanim import prompt_onbellek_yolu  # noqa: E402
 from uretim.ortak import sonuc_yaz  # noqa: E402
 
 MODEL = "Wan-AI/Wan2.2-TI2V-5B-Diffusers"
-NEGATIF = "blurry, low quality, distorted, deformed, static, watermark, text, subtitles, jpeg artifacts"
+# Wan 2.2'nin resmî negatif istemi (wan/configs/shared_config.py) + kısa İngilizce ek; UMT5 çok dillidir
+NEGATIF = ("色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，"
+           "丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，"
+           "静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走, "
+           "blurry, distorted, deformed hands, extra hands, watermark, text, subtitles")
+METIN_UZUNLUK = 512  # Wan'ın eğitimdeki metin uzunluğu (pipeline varsayılanı)
 
 
 def kare_gecerli_mi(kare):
@@ -28,65 +40,72 @@ def kare_gecerli_mi(kare):
     return isinstance(kare, int) and kare >= 5 and (kare - 1) % 4 == 0
 
 
-def _istemi_kodla(istem, gomme_yolu, negatif=NEGATIF):
-    """1. aşama: yalnız UMT5 metin kodlayıcıyı CPU'da çalıştırıp gömmeleri diske yaz."""
+def gomme_yolu(istem):
+    return prompt_onbellek_yolu(KOK, "wan_umt5", istem)
+
+
+def eksik_istemler(istemler):
+    """Önbellekte gömmesi olmayan istemler (negatif istem dahil)."""
+    return [i for i in dict.fromkeys([*istemler, NEGATIF]) if not gomme_yolu(i).is_file()]
+
+
+def _istemleri_kodla(istemler):
+    """1. aşama: yalnız UMT5 metin kodlayıcıyı CPU'da çalıştırıp eksik gömmeleri önbelleğe yaz."""
+    eksikler = eksik_istemler(istemler)
+    if not eksikler:
+        return
     import torch
     from diffusers import WanImageToVideoPipeline
 
+    ortak = dict(transformer=None, vae=None, image_encoder=None, image_processor=None, dtype=torch.bfloat16)
     try:
-        kod = WanImageToVideoPipeline.from_pretrained(
-            MODEL, transformer=None, vae=None, image_encoder=None, image_processor=None,
-            dtype=torch.bfloat16, local_files_only=True,
-        )
+        kod = WanImageToVideoPipeline.from_pretrained(MODEL, local_files_only=True, **ortak)
     except Exception:
-        kod = WanImageToVideoPipeline.from_pretrained(
-            MODEL, transformer=None, vae=None, image_encoder=None, image_processor=None,
-            dtype=torch.bfloat16,
-        )
+        kod = WanImageToVideoPipeline.from_pretrained(MODEL, **ortak)
 
     with torch.no_grad():
-        pe, npe = kod.encode_prompt(istem, negatif, device=torch.device("cpu"), dtype=torch.bfloat16)
-        torch.save((pe.cpu(), npe.cpu()), gomme_yolu)
+        for istem in eksikler:
+            # Kodlayıcı yalnız gerçek belirteçler üzerinde koşsun (226), sonra Wan'ın 512 uzunluğuna sıfırla doldur:
+            # maskeli T5'te sonuç 512'de kodlamakla aynı, işlemci süresi ~2,3 kat kısa
+            pe, _ = kod.encode_prompt(istem, do_classifier_free_guidance=False, max_sequence_length=226,
+                                      device=torch.device("cpu"), dtype=torch.bfloat16)
+            pe = torch.nn.functional.pad(pe, (0, 0, 0, METIN_UZUNLUK - pe.shape[1]))
+            yol = gomme_yolu(istem)
+            torch.save(pe.cpu(), str(yol) + ".tmp")
+            os.replace(str(yol) + ".tmp", yol)
+            print(f"Wan: istem kodlandı ({len(istem)} karakter)", flush=True)
 
 
-def video_uret(resim_yolu, istem, cikti_yolu, kare=49, adim=20, rehber=5.0, fps=24,
-               tohum=None, offload="group", genislik=None, yukseklik=None):
-    """Görselden Wan 2.2 TI2V-5B video klibi üretip MP4 olarak kaydeder."""
-    if not os.path.isfile(resim_yolu):
-        raise FileNotFoundError(f"Kaynak görsel bulunamadı: {resim_yolu}")
-    kare = int(kare)
-    if not kare_gecerli_mi(kare):
-        raise ValueError(f"Kare sayısı 4k+1 olmalı (ör. 33, 49, 81), verilen: {kare}")
-    istem = (istem or "").strip() or "gentle cinematic camera motion, natural subtle movement"
-
-    import torch
-    from PIL import Image, ImageOps
-    from diffusers import WanImageToVideoPipeline
-    from diffusers.utils import export_to_video, load_image
-
-    t0 = time.time()
+def istemleri_hazirla(istemler):
+    """Eksik gömmeler varsa ayrı süreçte kodlar (RAM tamamen boşalsın diye)."""
+    if not eksik_istemler(istemler):
+        return False
     with tempfile.TemporaryDirectory(prefix="wan_istem_") as gecici:
-        gomme = os.path.join(gecici, "istem.pt")
-        subprocess.run([sys.executable, os.path.abspath(__file__), "--kodla", istem, gomme], check=True)
-        # Gömmeler CUDA'ya alınır; CPU'da kalırsa transformer condition_embedder (type_as) tensörü CPU'ya çeker
-        pe, npe = torch.load(gomme, map_location="cuda", weights_only=True)
-        pe = pe.to(device="cuda", dtype=torch.bfloat16)
-        npe = npe.to(device="cuda", dtype=torch.bfloat16)
+        liste = os.path.join(gecici, "istemler.json")
+        with open(liste, "w", encoding="utf-8") as f:
+            json.dump(list(istemler), f, ensure_ascii=False)
+        subprocess.run([sys.executable, os.path.abspath(__file__), "--kodla", liste], check=True)
+    return True
 
-    print(f"İstem kodlandı ({time.time() - t0:.0f} sn)", flush=True)
 
+def pipe_yukle(offload="group"):
+    """Wan transformer + VAE'yi fp8 depolama ve offload ile yükler (metin kodlayıcı yüklenmez)."""
+    import torch
+    from diffusers import WanImageToVideoPipeline
+
+    print("Wan: model yükleniyor…", flush=True)
+    ortak = dict(text_encoder=None, tokenizer=None, image_encoder=None, image_processor=None, dtype=torch.bfloat16)
     try:
-        pipe = WanImageToVideoPipeline.from_pretrained(
-            MODEL, text_encoder=None, tokenizer=None, image_encoder=None, image_processor=None,
-            dtype=torch.bfloat16, local_files_only=True,
-        )
+        pipe = WanImageToVideoPipeline.from_pretrained(MODEL, local_files_only=True, **ortak)
     except Exception:
-        pipe = WanImageToVideoPipeline.from_pretrained(
-            MODEL, text_encoder=None, tokenizer=None, image_encoder=None, image_processor=None,
-            dtype=torch.bfloat16,
-        )
+        pipe = WanImageToVideoPipeline.from_pretrained(MODEL, **ortak)
 
     pipe.transformer.enable_layerwise_casting(storage_dtype=torch.float8_e4m3fn, compute_dtype=torch.bfloat16)
+    vram_gb = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3 if torch.cuda.is_available() else 0
+    if offload == "model" and vram_gb < 11.5:
+        # 8 GB'ta model bazlı offload paylaşımlı belleğe taşıyor: hata vermeden ~10 kat yavaşlıyor (ölçüldü)
+        print(f"Wan: {vram_gb:.0f} GB VRAM için model bazlı offload yerine blok bazlı kullanılıyor.", flush=True)
+        offload = "group"
     if offload == "group":
         pipe.enable_group_offload(
             onload_device=torch.device("cuda"),
@@ -98,7 +117,36 @@ def video_uret(resim_yolu, istem, cikti_yolu, kare=49, adim=20, rehber=5.0, fps=
         )
     else:
         pipe.enable_model_cpu_offload()
-    pipe.vae.enable_tiling()
+    # Döşemeli VAE zorunlu: kapalıyken koşul karesinin kodlanması 8 GB'ı aşıp paylaşımlı belleğe taşıyor (ölçüldü)
+    pipe.vae.enable_tiling(tile_sample_min_height=512, tile_sample_min_width=512,
+                           tile_sample_stride_height=448, tile_sample_stride_width=448)
+
+    return pipe
+
+
+def video_uret(resim_yolu, istem, cikti_yolu, kare=49, adim=20, rehber=5.0, fps=24,
+               tohum=None, offload="group", genislik=None, yukseklik=None, pipe=None, etiket=""):
+    """Görselden Wan 2.2 TI2V-5B video klibi üretip MP4 olarak kaydeder."""
+    if not os.path.isfile(resim_yolu):
+        raise FileNotFoundError(f"Kaynak görsel bulunamadı: {resim_yolu}")
+    kare = int(kare)
+    if not kare_gecerli_mi(kare):
+        raise ValueError(f"Kare sayısı 4k+1 olmalı (ör. 33, 49, 81), verilen: {kare}")
+    istem = (istem or "").strip() or "gentle cinematic camera motion, natural subtle movement"
+
+    import torch
+    from PIL import Image, ImageOps
+    from diffusers.utils import export_to_video, load_image
+
+    t0 = time.time()
+    print("Wan: istem hazırlanıyor…", flush=True)
+    kodlandi = istemleri_hazirla([istem])
+    # Gömmeler CUDA'ya alınır; CPU'da kalırsa transformer condition_embedder (type_as) tensörü CPU'ya çeker
+    pe = torch.load(gomme_yolu(istem), map_location="cuda", weights_only=True).to(dtype=torch.bfloat16)
+    npe = torch.load(gomme_yolu(NEGATIF), map_location="cuda", weights_only=True).to(dtype=torch.bfloat16)
+    print(f"İstem kodlandı ({time.time() - t0:.0f} sn{'' if kodlandi else ', önbellekten'})", flush=True)
+
+    pipe = pipe or pipe_yukle(offload)
 
     resim = load_image(resim_yolu)
     if genislik and yukseklik:
@@ -113,6 +161,13 @@ def video_uret(resim_yolu, istem, cikti_yolu, kare=49, adim=20, rehber=5.0, fps=
     if tohum is not None and int(tohum) >= 0:
         jenerator = torch.Generator("cuda").manual_seed(int(tohum))
 
+    t_ornek = time.time()
+    son_adim = [t_ornek]
+
+    def _adim_sonu(_pipe, _adim_no, _t, kw):  # ilerleme yüzdesini tqdm veriyor; burada yalnız süre ölçülür
+        son_adim[0] = time.time()
+        return kw
+    print(f"Wan: {etiket}{kare} kare, {int(adim)} adım çiziliyor ({gen}x{yuk})…", flush=True)
     kareler = pipe(
         image=resim,
         prompt_embeds=pe,
@@ -123,14 +178,20 @@ def video_uret(resim_yolu, istem, cikti_yolu, kare=49, adim=20, rehber=5.0, fps=
         num_inference_steps=int(adim),
         guidance_scale=float(rehber),
         generator=jenerator,
+        callback_on_step_end=_adim_sonu,
     ).frames[0]
+    ornek_sn = round(son_adim[0] - t_ornek, 1)
+    vae_sn = round(time.time() - son_adim[0], 1)
 
     ust = os.path.dirname(os.path.abspath(cikti_yolu))
     if ust:
         os.makedirs(ust, exist_ok=True)
+    # Baştaki satır sonu: tqdm çubuğu satırı bitirmediğinden bu satır çubuğa yapışıp panelde kayboluyordu
+    print(f"\nWan: çizim {ornek_sn} sn, kod çözme {vae_sn} sn; video kaydediliyor…", flush=True)
     export_to_video(kareler, cikti_yolu, fps=int(fps))
 
     sure = round(time.time() - t0, 1)
+    tepe = round(torch.cuda.max_memory_allocated() / 1024 ** 3, 2) if torch.cuda.is_available() else 0
     sonuc = {
         "dosya": os.path.abspath(cikti_yolu),
         "genislik": gen,
@@ -139,16 +200,26 @@ def video_uret(resim_yolu, istem, cikti_yolu, kare=49, adim=20, rehber=5.0, fps=
         "fps": int(fps),
         "sure_sn": round(kare / float(fps), 2),
         "adim": int(adim),
+        "ornekleme_sn": ornek_sn,
+        "vae_sn": vae_sn,
         "uretim_sn": sure,
+        "tepe_vram_gb": tepe,
     }
-    print(f"Video hazır: {cikti_yolu} ({gen}x{yuk}, {kare} kare, {sure} sn)", flush=True)
+    print(f"Video hazır: {cikti_yolu} ({gen}x{yuk}, {kare} kare, {sure} sn, çizim {ornek_sn} sn)", flush=True)
     return sonuc
+
+
+def toplu_uret(isler):
+    """Birden çok sahneyi tek model yüklemesiyle üretir; her iş video_uret argümanlarını taşır."""
+    istemleri_hazirla([i["istem"] for i in isler])
+    pipe = pipe_yukle(isler[0].get("offload", "group"))
+    return [video_uret(pipe=pipe, etiket=f"{n}/{len(isler)}. sahne · ", **i) for n, i in enumerate(isler, 1)]
 
 
 def _argumanlari_oku(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    if argv and argv[0] == "--kodla":
-        return argparse.Namespace(kodla=True, istem=argv[1], gomme=argv[2])
+    if argv and argv[0] in ("--kodla", "--toplu"):
+        return argparse.Namespace(kodla=argv[0] == "--kodla", toplu=argv[0] == "--toplu", liste=argv[1])
     if argv and not argv[0].startswith("-"):
         resim = argv[0]
         istem = argv[1]
@@ -179,7 +250,12 @@ def _argumanlari_oku(argv=None):
 if __name__ == "__main__":
     args = _argumanlari_oku()
     if args.kodla:
-        _istemi_kodla(args.istem, args.gomme)
+        with open(args.liste, encoding="utf-8") as f:
+            _istemleri_kodla(json.load(f))
+        sys.exit(0)
+    if getattr(args, "toplu", False):
+        with open(args.liste, encoding="utf-8") as f:
+            sonuc_yaz({"isler": toplu_uret(json.load(f))})
         sys.exit(0)
     bilgi = video_uret(
         resim_yolu=args.resim,

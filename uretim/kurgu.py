@@ -705,8 +705,9 @@ _HAREKET_PROFIL = {
         "Ani sahne sıçraması veya nesne dönüşümü yazma."
     ),
     "wan": (
-        "Hareket motoru: Wan 2.2 TI2V-5B (12-20 adım). "
-        "Ön-arka plan derinliği ve paralaksı güçlü sinematik çekim yaz: 1 net fiziksel eylem + bilinçli kamera hareketi (yavaş dolly, hafif yörünge, netlik kaydırma)."
+        "Hareket motoru: Wan 2.2 TI2V-5B (12-16 adım, 480p-720p). "
+        "Wan formülü: özne + sahne + hareket + kamera. Kareda zaten görünen özneyi adıyla an, 1 net fiziksel eylem + bilinçli kamera hareketi (yavaş dolly, hafif yörünge, netlik kaydırma) yaz. "
+        "Karede olmayan el, insan veya yeni nesne ekleme; insan yoksa hareketi nesne/ışık/akışkan üzerinden kur."
     ),
     "fal_seedance2": (
         "Hareket motoru: Seedance 2.0 (bulut, 1080p sinematik). "
@@ -771,7 +772,8 @@ def _gorsel_talimati(motor, ilk_kare_motor="flux"):
         "  3) ASLA 'rapidly', 'quickly', 'sharply', 'whip pan' gibi ani kamera hareketleri yazma.\n"
         "  4) ASLA 'day to dusk', 'morph into', 'converge to form a new object' gibi zaman atlaması/dönüşüm yazma.\n"
         "- video_istemi: ilk_kare ve hareket alanlarının tek akıcı birleşimi.\n"
-        "Ardışık sahnelerde aynı kamera hareketini tekrarlama; her sahneye metindeki fikri anlatan farklı bir görsel olay kur."
+        "Ardışık sahnelerde aynı kamera hareketini tekrarlama; her sahneye metindeki fikri anlatan farklı bir görsel olay kur. "
+        "Sahneler arası tutarlılık: tüm ilk_kare tariflerinin sonunda aynı kısa stil ifadesini (renk paleti + ışık + lens/film dokusu) birebir tekrarla."
     )
 
 

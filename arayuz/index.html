@@ -227,7 +227,7 @@
     </div>
 
     <div class="kutu" id="motor-secim-kutu" hidden>
-      <h2>Proje varsayılan video motoru</h2>
+      <h2>Video motoru <button class="soru" data-yardim="video-motor" aria-label="Yardım: video motoru seçimi">?</button></h2>
       <p class="not">Yeni eklenen sahneler bu motorla başlar. Kurgu adımında tek bir sahneye özel motor ya da MP4 seçtiğinde o tercih korunur.</p>
       <p class="not" id="donanim-ozet"></p>
       <div class="motor-izgara" id="motor-durum-liste"></div>
@@ -538,8 +538,8 @@
             </div>
           </div>
           <div class="hiz-secici" id="hiz-secici" role="group" aria-label="Hız ve kalite modu" style="margin-bottom:12px">
-            <button type="button" class="dugme" data-hiz="hizli" aria-pressed="false"><strong>⚡ Hızlı üretim</strong><small>Daha kısa sürede sonuç (Wan 12 adım, ses 20 adım, NVENC)</small></button>
-            <button type="button" class="dugme" data-hiz="dengeli" aria-pressed="true"><strong>✨ Dengeli kalite</strong><small>Yüksek netlik ve akıcılık (Wan 20 adım, ses 24 adım, NVENC)</small></button>
+            <button type="button" class="dugme" data-hiz="hizli" aria-pressed="false"><strong>⚡ Hızlı üretim</strong><small>Daha kısa sürede sonuç (Wan 480p · 12 adım, ses 20 adım)</small></button>
+            <button type="button" class="dugme" data-hiz="dengeli" aria-pressed="true"><strong>✨ Dengeli kalite</strong><small>Yüksek netlik (Wan 720p · 16 adım, ses 24 adım)</small></button>
           </div>
           <button class="dugme ana buyuk tam" id="uret">🎬 Videoyu üret</button>
           <p class="not ortali" id="uret-uyari"></p>

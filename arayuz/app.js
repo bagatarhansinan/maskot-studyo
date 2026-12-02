@@ -22,6 +22,7 @@ const YARDIM = {
   altyazi: ["Altyazı", "Konuşulan kelimeler 3'erli gruplarla vurgulanır."],
   "maskot-yer": ["Maskot yeri", "Ortada büyük ya da sağda küçük."],
   telaffuz: ["Telaffuz kontrolü", "Açıksa her sahne okunduktan sonra Whisper ile kontrol edilir; yanlış okunan sahne yeniden seslendirilir, şüpheli sözcükler bildirilir. Kontrol, ekran kartı sıradaki sahneyi okurken işlemcide yapılır, bu yüzden üretimi pek yavaşlatmaz."],
+  "video-motor": ["Hangi motoru seçmeliyim?", "Emin değilsen Wan 2.2'yi seç: lisansı ticari kullanıma serbest (Apache-2.0) ve kalitesi yüksek. Her sahne önce tek bir resim (ilk kare) olarak çizilir, sonra motor bu resmi birkaç saniyelik harekete çevirir. Süre ekran kartına bağlıdır; 8 GB kartta sahne başına birkaç dakika sürer (Hızlı ~3 dk, Dengeli ~8 dk). Hızlı mod taslak içindir; son sürümü Dengeli ile üret. ⚠ işaretli motorların lisansı ticari kullanımda kısıtlıdır. Ekran kartı belleği yetmezse uygulama otomatik olarak daha hafif ayarla tekrar dener."],
   uret: ["Üretim", "Her şey bilgisayarında hazırlanır. Tamamlanan klipler bitmeden izlenebilir, hata olursa yalnız başarısız sahne tekrar denenir."],
 };
 const REHBER = [
@@ -235,6 +236,8 @@ function cizMotorlar() {
     return `<button type="button" class="motor-kart" data-varsayilan-motor="${k}" aria-pressed="${D.varsayilanMotor === k}">
       <div class="motor-bas"><strong>${esc(m.ad)}</strong><span class="durum-rozet ${rozetSinif}">${esc(m.durum_etiket)}</span></div>
       <small>${esc(m.aciklama)}</small>
+      ${m.ozet ? `<small class="motor-ozet">${esc(m.ozet)}</small>` : ""}
+      ${m.lisans ? `<small class="motor-lisans${m.ticari_serbest === false ? " kisitli" : ""}">${m.ticari_serbest === false ? "⚠ " : ""}Lisans: ${esc(m.lisans)}${m.lisans_uyari ? ` — ${esc(m.lisans_uyari)}` : ""}</small>` : ""}
       <small class="motor-asama">${esc(asamaEtiketler)}</small>
       ${m.gereksinimler ? `<small class="motor-gereksinim">${esc(m.gereksinimler)}</small>` : ""}
       ${m.eksikler?.length ? `<small class="motor-eksik">Eksik: ${esc(m.eksikler.join(", "))}</small>` : ""}
@@ -614,8 +617,8 @@ function sahneGovde(s, i, uyari) {
           const wanKare = s.wan_kare ?? 49, wanAdim = s.wan_adim ?? 20, wanRehber = s.wan_rehber ?? 5.0;
           const wanFps = s.wan_fps ?? 24, wanTohum = s.wan_tohum ?? -1, wanOff = s.wan_offload || "group";
           const donNot = "Wan 2.2 TI2V-5B · FP8 layerwise casting + blok bazlı GPU/CPU offload · İzole UMT5 metin kodlama · 8 GB VRAM uyumlu";
-          bloklar.push(`<details class="ic-kutu acilir detay" style="margin-top:8px" open>
-            <summary><strong>Wan 2.2 TI2V-5B Ayarları ve Detayları</strong> (kare, adım, CFG, FPS, offload, tohum)</summary>
+          bloklar.push(`<details class="ic-kutu acilir detay" style="margin-top:8px">
+            <summary><strong>Wan 2.2 gelişmiş ayarlar</strong> (isteğe bağlı · önerilen değerler hazır)</summary>
             <p class="not" style="margin:6px 0 8px">${esc(donNot)}</p>
             <div class="ayar-izgara">
               <label class="alan"><span class="etiket">Kare sayısı (4k+1)</span>
@@ -627,7 +630,7 @@ function sahneGovde(s, i, uyari) {
               <label class="alan"><span class="etiket">FPS</span>
                 <select data-wan-fps><option value="24" ${+wanFps === 24 ? "selected" : ""}>24 fps (sinematik)</option><option value="16" ${+wanFps === 16 ? "selected" : ""}>16 fps (hızlı)</option></select></label>
               <label class="alan"><span class="etiket">Bellek aktarım (Offload)</span>
-                <select data-wan-offload><option value="group" ${wanOff === "group" ? "selected" : ""}>Blok bazlı (8 GB önerilen)</option><option value="model" ${wanOff === "model" ? "selected" : ""}>Model bazlı (12+ GB VRAM)</option></select></label>
+                <select data-wan-offload><option value="group" ${wanOff === "group" ? "selected" : ""}>Blok bazlı (8 GB önerilen)</option><option value="model" ${wanOff === "model" ? "selected" : ""}>Model bazlı (yalnız 12+ GB VRAM; 8 GB'ta çok yavaş)</option></select></label>
               <label class="alan"><span class="etiket">Tohum / Seed (-1 rastgele)</span>
                 <input type="number" data-wan-tohum min="-1" max="2147483647" step="1" value="${wanTohum}"></label>
             </div>
@@ -668,7 +671,7 @@ function sahneGovde(s, i, uyari) {
               const md = D.bilgi?.motor_durumlari || {};
               const yerel = [["wan", "Wan 2.2 · görselden video"], ["ltx", "LTX-Video 2B · hızlı I2V"], ["framepack", "FramePack · akıcı I2V"], ["blender", "Blender · 3B robot kedi"]];
               const bulut = Object.entries(md).filter(([, v]) => v?.bulut).map(([k, v]) => [k, `${v.ad} (Bulut)`]);
-              return yerel.concat(bulut).map(([k, v]) => `<option value="${k}" ${m === k ? "selected" : ""}>${esc(v)}</option>`).join("");
+              return yerel.concat(bulut).map(([k, v]) => `<option value="${k}" ${m === k ? "selected" : ""}>${esc(v)}${md[k]?.ticari_serbest === false ? " · ⚠ lisans kısıtlı" : ""}</option>`).join("");
             })()}
           </select></label>
       </div>
@@ -2346,7 +2349,7 @@ $("#rehber-ileri").addEventListener("click", () => { if (rehberSira === REHBER.l
       if (hrAlan) hrAlan.hidden = true;
     } else {
       const md = D.bilgi?.motor_durumlari || {};
-      const yerel = [["ltx", "LTX-Video 2B (Hızlı yerel)"], ["framepack", "FramePack I2V (Akıcı yerel)"], ["wan", "Wan 2.2 TI2V-5B (Sinematik yerel)"]];
+      const yerel = [["wan", "Wan 2.2 TI2V-5B (Sinematik yerel · Apache-2.0)"], ["ltx", "LTX-Video 2B (Hızlı yerel · ⚠ lisans kısıtlı)"], ["framepack", "FramePack I2V (Akıcı yerel · ⚠ lisans kısıtlı)"]];
       const bulut = Object.entries(md).filter(([, v]) => v?.bulut).map(([k, v]) => [k, `${v.ad} (~$${Number(v.maliyet_sn_usd || 0).toFixed(2)}/sn)`]);
       sel.innerHTML = `<optgroup label="Yerel Motorlar (Ücretsiz)">${yerel.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</optgroup>`
         + (bulut.length ? `<optgroup label="Bulut Video API">${bulut.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</optgroup>` : "");

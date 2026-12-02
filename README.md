@@ -23,11 +23,25 @@
 | **Maskotlu anlatım** | 2B maskot pozları, animasyonlu bilgi kartları, seslendirme ve kelime vurgulu altyazı | Yalnız temel kurulum (~20 GB disk) | Gerçek üretimle doğrulandı |
 | **Hazır 3B Blender maskotu** | Uygulamanın yerleşik 3B robot kedi stüdyosunu seçilen poz, hareket, ışık (`isik_yonu`, `isik_degisimi`, `neon_studyo`) ve kamerayla şeffaf WebM olarak render eder | Blender 4.2+ (`~1 GB` disk, FLUX/Wan gerekmez) | Blender 5.3 ile saf + karma + çok sahneli gerçek üretim doğrulandı |
 | **Kullanıcı MP4 klibi** | Kendi MP4 dosyanı (veya kendi özel `.blend` projenden Blender'da dışa aktardığın MP4'ü) sahneye arka plan olarak ekler | Ek model indirmez | Gerçek montaj ve önbellek doğrulandı |
-| **Wan 2.2** | İlk kareyi FLUX.2 veya LongCat ile çizer, Wan 2.2 TI2V-5B ile sinematik hareketlendirir | ~40 GB disk (`FLUX.2-klein-4B` + `indir_wan.ps1`), 8 GB VRAM | Hazırlık kontrolü, ayar paneli ve üretim hattı entegre |
-| **LTX-Video 2B** | İlk kareyi FLUX.2 veya LongCat ile çizer, LTX-Video 2B (8 adım) ile hızlı hareketlendirir | ~15 GB disk (`LTX-Kurulum.bat` + `FLUX.2-klein-4B`), 8 GB VRAM | Ayar paneli ve üretim hattı doğrulandı |
-| **FramePack I2V** | İlk kareyi HunyuanVideo tabanlı FramePack + FP8 + TeaCache ile 30 fps akıcı hareketlendirir | ~30 GB disk (`FramePack.bat`), 8 GB VRAM | Tam ayar paneli ve üretim hattı doğrulandı |
+| **Wan 2.2** (önerilen, **Apache-2.0**) | İlk kareyi FLUX.2 veya LongCat ile çizer, Wan 2.2 TI2V-5B ile sinematik hareketlendirir | ~40 GB disk (`FLUX.2-klein-4B` + `indir_wan.ps1`), 8 GB VRAM | Varsayılan video motoru; gerçek üretimle doğrulandı (8 GB laptopta sahne başına ~3 dk hızlı 480p, ~8 dk dengeli 720p) |
+| **LTX-Video 2B** ⚠ *Ticari kullanım lisansı kısıtlı* | İlk kareyi FLUX.2 veya LongCat ile çizer, LTX-Video 2B (8 adım) ile hızlı hareketlendirir | ~15 GB disk (`LTX-Kurulum.bat` + `FLUX.2-klein-4B`), 8 GB VRAM | Ayar paneli ve üretim hattı doğrulandı |
+| **FramePack I2V** ⚠ *Ticari kullanım lisansı kısıtlı* | İlk kareyi HunyuanVideo tabanlı FramePack + FP8 + TeaCache ile 30 fps akıcı hareketlendirir | ~30 GB disk (`FramePack.bat`), 8 GB VRAM | Tam ayar paneli ve üretim hattı doğrulandı |
 | **Bulut Video API** | Seedance 2.0/2.5 (fal.ai / BytePlus), Kling AI, Google Veo 3.1, Hailuo 02 ile 1080p klip üretir | İlgili API anahtarı (Ayarlar'dan girilir), yerel VRAM gerekmez | Maliyet hesabı ve I2V/T2V hattı entegre |
 | **Prompt Atölyesi** | Tek Türkçe fikri LLM ile motora özel optimize edip doğrudan görsel (PNG) veya video (MP4) üretir | Seçili görsel/video motoru veya Bulut API | Canlı arayüz ve doğrulama hazır |
+
+### Model lisansları (ticari kullanım)
+
+Kural: yalnız MIT / Apache-2.0 lisanslı modeller ticari kullanıma serbest sayılır. Kısıtlı motorlar silinmedi; panelde ⚠ ile işaretlidir ve plan ekranında uyarı çıkar.
+
+| Model | Lisans | Ticari kullanım |
+|---|---|---|
+| Wan 2.2 TI2V-5B (video) | [Apache-2.0](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B-Diffusers) | Serbest |
+| FLUX.2 klein 4B (ilk kare) | [Apache-2.0](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B) | Serbest |
+| LongCat-Image-Dev (ilk kare) | [Apache-2.0](https://huggingface.co/meituan-longcat/LongCat-Image-Dev) | Serbest |
+| LTX-Video 2B 0.9.6 distilled | [LTX-Video Open Weights License](https://huggingface.co/Lightricks/LTX-Video/blob/main/LTX-Video-Open-Weights-License-0.X.txt) (kod Apache-2.0) | ⚠ Kısıtlı: yıllık geliri ≥10 milyon $ olanlar ücretli lisans almalı, kullanım yasakları var |
+| FramePack (HunyuanVideo + FramePackI2V_HY) | [Tencent Hunyuan Community License](https://huggingface.co/tencent/HunyuanVideo/blob/main/LICENSE) (kod Apache-2.0); görüntü kodlayıcı deposu [FLUX.1 Redux dev, ticari olmayan](https://huggingface.co/black-forest-labs/FLUX.1-Redux-dev) | ⚠ Kısıtlı: AB, Birleşik Krallık ve Güney Kore'de geçersiz, 100 milyon aylık kullanıcı sınırı |
+
+Ayrıntı ve kaynaklar: `docs/gelistirme_raporlari/2_video_motoru.md`.
 
 ### Blender ayrımı (önemli)
 
