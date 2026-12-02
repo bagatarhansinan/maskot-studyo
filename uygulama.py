@@ -2055,21 +2055,45 @@ def klasor_sec_uc():
 
 @app.post("/api/prompt-optimize")
 def prompt_optimize_uc(g: dict = Body(...)):
-    """Kullanıcının Türkçe prompt'unu hedef görsel/video motoruna uygun İngilizce prompt'a çevirir ve denetler."""
+    """Türkçe fikri hedef motora uygun İngilizce isteme çevirir, puanlar ve denetler.
+
+    saglayici: "Kural" (LLM'siz, anında) · "Yerel" (FLUX.2'nin Qwen3 kodlayıcısıyla ücretsiz çeviri + kural) · LLM adı.
+    Anahtar yoksa ya da LLM hata verirse kural tabanlı sonuca düşer.
+    """
     turkce_istem = _metin(g.get("turkce_istem"), 1000)
     if not turkce_istem:
         raise HTTPException(400, "Önce ne üretmek istediğini yaz.")
     tur = "gorsel" if g.get("tur") == "gorsel" else "video"
-    motor = str(g.get("motor") or ("flux" if tur == "gorsel" else "ltx")).strip()
+    motor = str(g.get("motor") or ("flux" if tur == "gorsel" else "wan")).strip()
     ilk_kare_motor = str(g.get("ilk_kare_motor") or "flux").strip()
     en_boy = g.get("en_boy") if g.get("en_boy") in EN_BOY_ORANLARI else "9:16"
-    saglayici = str(g.get("saglayici") or "Gemini").strip()
+    saglayici = str(g.get("saglayici") or "Kural").strip()
     llm_model = _metin(g.get("llm_model"), 120) or None
+    kural = lambda metin, not_="", kaynak=None: _not_ekle(kurgu.prompt_kural_iyilestir(
+        metin, motor, tur=tur, ilk_kare_motor=ilk_kare_motor, en_boy=en_boy, kaynak=kaynak), not_)
+    if saglayici == "Kural":
+        return kural(turkce_istem)
+    if saglayici == "Yerel":
+        if not P._GPU_KILIDI.acquire(blocking=False):
+            raise HTTPException(409, "Ekran kartı şu an başka bir işte. Bitince tekrar dene ya da 'Kural' seçeneğini kullan.")
+        try:
+            t0 = time.time()
+            cikti = alt_surec_calistir([TTS_PY, os.path.join(KOK, "uretim", "cevir.py"), "--metin", turkce_istem])
+            ceviri = (sonuc_oku(cikti) or {}).get("ceviri", "").strip()
+        except Exception as err:
+            return kural(turkce_istem, f"Yerel çeviri çalışmadı ({str(err)[-120:]}); kural tabanlı sonuç gösteriliyor.")
+        finally:
+            P._GPU_KILIDI.release()
+        if not ceviri:
+            return kural(turkce_istem, "Yerel çeviri boş döndü; kural tabanlı sonuç gösteriliyor.")
+        sonuc = kural(ceviri, f"Yerel Qwen3 ile çevrildi ({time.time() - t0:.0f} sn).", kaynak=turkce_istem)
+        sonuc["ceviri"] = ceviri
+        return sonuc
     if saglayici not in kurgu.LLM_SAGLAYICILAR:
         raise HTTPException(400, f"Geçersiz sağlayıcı: {saglayici}")
     sag_bilgi = kurgu.LLM_SAGLAYICILAR[saglayici]
     if sag_bilgi.get("anahtar_gerekli") and not kurgu.anahtar_oku(sag_bilgi["anahtar"]):
-        raise HTTPException(409, f"{saglayici} API anahtarını Ayarlar'dan gir ve tekrar dene.")
+        return kural(turkce_istem, f"{saglayici} anahtarı yok; anahtarsız kural tabanlı sonuç gösteriliyor (Ayarlar'dan anahtar ekleyebilirsin).")
     try:
         return kurgu.prompt_optimize_et(
             turkce_istem,
@@ -2081,14 +2105,28 @@ def prompt_optimize_uc(g: dict = Body(...)):
             model=llm_model,
         )
     except Exception as err:
-        raise HTTPException(502, f"Prompt optimize edilemedi: {err}")
+        return kural(turkce_istem, f"{saglayici} yanıt vermedi ({str(err)[:120]}); kural tabanlı sonuç gösteriliyor.")
+
+
+def _not_ekle(sonuc, not_):
+    if not_:
+        sonuc["aciklama"] = f"{not_} {sonuc['aciklama']}"
+    return sonuc
+
+
+@app.post("/api/prompt-denetle")
+def prompt_denetle_uc(g: dict = Body(...)):
+    """Elle düzenlenen istemi LLM'siz puanlar (0-100) ve eksikleri söyler."""
+    tur = "gorsel" if g.get("tur") == "gorsel" else "video"
+    return kurgu.prompt_puanla(_metin(g.get("ilk_kare"), 600), _metin(g.get("hareket"), 500) if tur == "video" else "",
+                               tur, str(g.get("motor") or "wan"))
 
 
 @app.post("/api/serbest-uret")
 def serbest_uret_uc(g: dict = Body(...)):
     """Prompt Atölyesi: tek prompt'tan doğrudan seçili görsel veya video motoruyla çıktı üretir."""
     tur = "gorsel" if g.get("tur") == "gorsel" else "video"
-    motor = str(g.get("motor") or ("flux" if tur == "gorsel" else "ltx")).strip()
+    motor = str(g.get("motor") or ("flux" if tur == "gorsel" else "wan")).strip()
     ilk_kare = _metin(g.get("ilk_kare"), 600)
     hareket = _metin(g.get("hareket"), 500)
     if not ilk_kare and not hareket:
@@ -2200,8 +2238,10 @@ def serbest_uret_uc(g: dict = Body(...)):
             wan_fps = str(16 if int(g.get("wan_fps") or 24) == 16 else 24)
             wan_tohum = str(max(-1, min(2_147_483_647, int(g.get("wan_tohum") if g.get("wan_tohum") is not None else -1))))
             wan_off = "model" if g.get("wan_offload") == "model" else "group"
+            # Wan I2V: ilk kare tarifini hareketle birlikte vermek tutarlılığı artırır (2. rapor, E1)
+            wan_istem = ", ".join(dict.fromkeys(", ".join(p for p in (hareket, ilk_kare) if p).split(", ")))[:700] or hr
             _calis([TTS_PY, os.path.join(KOK, "uretim", "video.py"),
-                    "--resim", kare_yol, "--istem", hr, "--cikti", hedef,
+                    "--resim", kare_yol, "--istem", wan_istem, "--cikti", hedef,
                     "--kare", wan_kare, "--adim", wan_adim, "--rehber", wan_rehber,
                     "--fps", wan_fps, "--tohum", wan_tohum, "--offload", wan_off])
         else:

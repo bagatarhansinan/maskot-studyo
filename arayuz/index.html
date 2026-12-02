@@ -70,8 +70,8 @@
 
     <!-- PROMPT ATÖLYESİ (TEK PROMPT -> GÖRSEL / VİDEO) -->
     <div class="kutu" id="serbest-atolye" hidden>
-      <h2>Prompt Atölyesi — Türkçe fikirden doğrudan görsel veya video</h2>
-      <p class="not">Türkçe ne görmek istediğini yaz. Seçtiğin yapay zekâ (Gemini, NVIDIA NIM, Claude, Ollama vb.) bunu seçtiğin motorun güçlü yönlerine göre profesyonel İngilizce prompt'a çevirir; üretmeden önce görüp düzenleyebilirsin.</p>
+      <h2>Prompt Atölyesi — Türkçe fikirden doğrudan görsel veya video <button class="soru" data-yardim="pa" aria-label="Yardım: Prompt Atölyesi">?</button></h2>
+      <p class="not">Türkçe ne görmek istediğini yaz. Atölye bunu seçtiğin motorun tarifine göre düzenler, puanlar ve eksiklerini söyler; üretmeden önce görüp düzenleyebilirsin. Anahtar gerekmez.</p>
       <div class="ayar-izgara">
         <label class="alan"><span class="etiket">Çıktı türü</span>
           <select id="serbest-tur">
@@ -91,8 +91,10 @@
             <option value="16:9">16:9 Yatay</option>
             <option value="1:1">1:1 Kare</option>
           </select></label>
-        <label class="alan"><span class="etiket">Prompt optimize edici (LLM)</span>
+        <label class="alan"><span class="etiket">Nasıl iyileştirilsin? <button class="soru" data-yardim="pa-llm" aria-label="Yardım: iyileştirme yöntemi">?</button></span>
           <select id="serbest-llm">
+            <option value="Kural" selected>Hızlı kurallar (anahtarsız, anında)</option>
+            <option value="Yerel">Yerel çeviri + kurallar (ücretsiz, ~40 sn, ekran kartı)</option>
             <option value="Gemini">Google Gemini</option>
             <option value="NVIDIA">NVIDIA NIM (Ücretsiz)</option>
             <option value="Claude">Claude</option>
@@ -106,7 +108,7 @@
       </div>
       <div id="serbest-motor-ayarlar" class="ic-kutu detay" style="margin-top:10px"></div>
       <label class="alan" style="margin-top:10px">
-        <span class="etiket">1) Türkçe fikrin (serbestçe yaz)</span>
+        <span class="etiket">1) Türkçe fikrin (serbestçe yaz) <button class="soru" data-yardim="pa-formul" aria-label="Yardım: iyi istem nasıl yazılır">?</button></span>
         <textarea id="serbest-turkce" rows="3" maxlength="1000" placeholder="Ör. Yağmurlu bir İstanbul gecesinde neon ışıklı dar sokakta buharı tüten bir çay bardağı, arka planda tramvay ışıkları yumuşakça geçiyor"></textarea>
       </label>
       <div class="ornek-serit">
@@ -115,6 +117,12 @@
         <button type="button" class="cip" data-serbest-ornek="Masada duran sıcak Türk kahvesinden ince dumanlar yükseliyor, pencereden sabah güneşi vuruyor">Sabah kahvesi</button>
         <button type="button" class="cip" data-serbest-ornek="Gece gökyüzünde yavaşça parlayan kuzey ışıkları altında karlı bir dağ kulübesi">Kuzey ışıkları</button>
       </div>
+      <div class="satir" id="serbest-sablon-satir" hidden>
+        <label class="alan"><span class="etiket">Kayıtlı şablonların <button class="soru" data-yardim="pa-sablon" aria-label="Yardım: şablonlar">?</button></span>
+          <select id="serbest-sablonlar"></select></label>
+        <button type="button" class="dugme" id="serbest-sablon-yukle">Şablonu aç</button>
+        <button type="button" class="dugme" id="serbest-sablon-sil">Sil</button>
+      </div>
       <div class="satir" style="margin-top:8px">
         <button type="button" class="dugme ana" id="serbest-optimize">✨ Promptu optimize et ve önizle</button>
         <span class="not" id="serbest-opt-durum" role="status"></span>
@@ -122,6 +130,13 @@
       <div id="serbest-duzenle-alan" class="serbest-duzenle" hidden>
         <p class="not" id="serbest-opt-aciklama"></p>
         <div id="serbest-opt-uyari" class="uyari" hidden></div>
+        <div class="pa-karsilastir" id="serbest-karsilastir">
+          <div><span class="etiket">Önce (senin fikrin) <button class="soru" data-yardim="pa-puan" aria-label="Yardım: istem puanı">?</button></span>
+            <p id="serbest-once-metin" class="not"></p><p id="serbest-once-puan"></p></div>
+          <div><span class="etiket">Sonra (motora gidecek)</span>
+            <p id="serbest-sonra-puan"></p><ul id="serbest-eksikler" class="pa-eksik"></ul></div>
+        </div>
+        <p class="not" id="serbest-negatif"></p>
         <label class="alan"><span class="etiket">2) Motora gidecek ilk kare / görsel prompt'u (düzenleyebilirsin)</span>
           <textarea id="serbest-ik-edit" rows="3" maxlength="600"></textarea></label>
         <label class="alan" id="serbest-hr-alan"><span class="etiket">Hareket prompt'u (düzenleyebilirsin)</span>
@@ -129,6 +144,12 @@
         <div class="satir" style="margin-top:10px">
           <button type="button" class="dugme ana buyuk" id="serbest-uret-dugme">🚀 Seçili motorla üret</button>
           <span class="not" id="serbest-uret-durum" role="status"></span>
+        </div>
+        <div class="satir" style="margin-top:8px">
+          <button type="button" class="dugme" id="serbest-sablon-kaydet">💾 Şablon olarak kaydet</button>
+          <label class="alan"><span class="etiket">Kurgudaki sahne <button class="soru" data-yardim="pa-sahne" aria-label="Yardım: sahneye uygula">?</button></span>
+            <select id="serbest-sahne-sec"></select></label>
+          <button type="button" class="dugme" id="serbest-sahneye-uygula">↪ Bu sahneye uygula</button>
         </div>
       </div>
       <div id="serbest-sonuc" class="serbest-sonuc" hidden></div>

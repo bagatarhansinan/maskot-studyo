@@ -567,3 +567,12 @@ dialog.modal-resim { max-width: 92vw; width: auto; max-height: 92vh; }
 .bl-maskot-rozet small { font-size: .75rem; color: var(--soluk); }
 .bl-maskot-rozet strong { font-size: .95rem; }
 input[type=color] { width: 100%; height: 42px; padding: 3px 6px; border: 1.5px solid var(--cizgi); border-radius: 11px; background: var(--yuzey); cursor: pointer; }
+/* Prompt Atölyesi: önce/sonra karşılaştırma ve puan */
+.pa-karsilastir { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 10px 0; }
+.pa-karsilastir > div { padding: 10px 12px; border: 1px solid var(--cizgi); border-radius: 12px; background: var(--yuzey-2); }
+.pa-karsilastir p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.pa-puan { font-size: 1.15rem; }
+.pa-puan.iyi { color: #15803D; } .pa-puan.orta { color: #B45309; } .pa-puan.zayif { color: #B91C1C; }
+.pa-eksik { margin: 6px 0 0; padding-left: 18px; font-size: .86rem; }
+:root[data-arayuz-tema="dark"] .pa-puan.iyi { color: #4ADE80; } :root[data-arayuz-tema="dark"] .pa-puan.orta { color: #FBBF24; } :root[data-arayuz-tema="dark"] .pa-puan.zayif { color: #F87171; }
+#serbest-negatif { margin: 0 0 10px; }

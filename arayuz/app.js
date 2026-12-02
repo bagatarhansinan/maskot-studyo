@@ -26,6 +26,12 @@ const YARDIM = {
   blender: ["Blender 3B Stüdyo", "Robot kediyi ya da kendi maskotunu ücretsiz Blender programıyla 3B sahnede çizer. Önce bir hazır sahne seç, 'Hızlı 3B Kare Önizle' ile birkaç saniyede bak; beğenmezsen Türkçe yaz (ör. 'ışığı ısıt, zıplasın') ve tekrar önizle. Beğenince klibi üret ya da 'Sahnelere uygula' ile videoda kullan. Konuşma hareketinde robot kedinin ağzı anlatımın sesine göre açılıp kapanır."],
   "blender-hazir": ["Hazır sahneler", "Tek tıkla ışık, arka plan, dekor ve kamerayı birlikte ayarlar. 'Video üstü' seçeneği arka planı şeffaf yapar: karakter başka bir videonun ya da temanın üstünde durur."],
   "blender-bicim": ["Şeffaf klip biçimi", "Arka plan şeffafken klip iki biçimde kaydedilebilir. WebM küçüktür, tarayıcıda ve bu uygulamada çalışır. MOV (ProRes 4444) büyüktür ama Premiere, DaVinci Resolve ve CapCut masaüstünde şeffaf katman olarak sorunsuz açılır."],
+  pa: ["Prompt Atölyesi", "Bir fikri tek görsele ya da kısa videoya çevirir. 1) Türkçe yaz, 2) 'Promptu optimize et'e bas, 3) puana ve eksiklere bak, istersen düzenle, 4) Üret. Beğendiğin istemi şablon olarak saklayabilir ya da kurgudaki bir sahneye tek tıkla aktarabilirsin."],
+  "pa-llm": ["İyileştirme yöntemi", "Hızlı kurallar: anahtar ve internet gerekmez; eksik kamera, ışık, lens ve hareketi motorun tarifine göre İngilizce ekler, senin sözlerine dokunmaz. Yerel çeviri: FLUX ile zaten bilgisayarına inen Qwen3 modeli Türkçeni ücretsiz İngilizceye çevirir (~40 sn, ekran kartı boşken). Gemini, Claude gibi yapay zekâlar en akıcı sonucu verir ama anahtar ister; anahtar yoksa ya da hata verirse otomatik olarak hızlı kurallara geçilir."],
+  "pa-formul": ["İyi istem nasıl yazılır?", "Önce ne göründüğünü yaz (özne), sonra nerede olduğunu (mekân), ne olduğunu (hareket), kamerayı (yakın plan, geniş plan, yavaşça yaklaşan kamera) ve ışığı (altın saat, neon, pencere ışığı). Örnek: 'Sisli gölde ahşap bir kayık, su hafifçe dalgalanıyor, gün doğumu ışığı, geniş plan.' FLUX ilk kelimelere daha çok önem verir: en önemli şeyi başa yaz."],
+  "pa-puan": ["İstem puanı", "0-100 arası bir kontrol listesi puanıdır: özne, hareket (videoda), kamera, ışık ve görünüm var mı, uzunluk uygun mu, bozulma yapan kalıplar (ani kamera, gündüzden geceye geçiş gibi) var mı. Yüksek puan iyi sonucu garanti etmez ama eksik parçaları hatırlatır. İstemi düzenledikçe puan yenilenir."],
+  "pa-sablon": ["Şablonlar", "Beğendiğin istemleri ad vererek bu tarayıcıda saklar. Sonra listeden seçip 'Şablonu aç' ile Türkçe fikri ve hazır istemleri geri getirirsin."],
+  "pa-sahne": ["Sahneye uygula", "Hazırladığın ilk kare ve hareket istemini kurgudaki (2. adım) seçtiğin sahneye kopyalar. Önce bir kurgu oluşturmuş olman gerekir."],
   uret: ["Üretim", "Her şey bilgisayarında hazırlanır. Tamamlanan klipler bitmeden izlenebilir, hata olursa yalnız başarısız sahne tekrar denenir."],
 };
 const REHBER = [
@@ -2476,7 +2482,11 @@ $("#rehber-ileri").addEventListener("click", () => { if (rehberSira === REHBER.l
       });
       $("#serbest-ik-edit").value = r.ilk_kare || "";
       $("#serbest-hr-edit").value = r.hareket || "";
-      $("#serbest-opt-aciklama").textContent = r.aciklama ? `Yapay zekâ notu: ${r.aciklama}` : "Prompt optimize edildi; aşağıdan inceleyip düzenleyebilirsin.";
+      $("#serbest-opt-aciklama").textContent = r.aciklama ? `${r.yontem === "kural" ? "Atölye notu" : "Yapay zekâ notu"}: ${r.aciklama}` : "Prompt optimize edildi; aşağıdan inceleyip düzenleyebilirsin.";
+      $("#serbest-once-metin").textContent = turkce + (r.ceviri ? ` → ${r.ceviri}` : "");
+      $("#serbest-once-puan").innerHTML = paPuanHtml(r.once);
+      paPuanGoster(r.sonra);
+      $("#serbest-negatif").textContent = r.negatif_aciklama ? `Negatif istem: ${r.negatif_aciklama}${r.negatif ? ` (${r.negatif})` : ""}` : "";
       const uyariEl = $("#serbest-opt-uyari");
       if (r.uyarilar?.length) {
         uyariEl.textContent = "Prompt denetleyici uyarısı: " + r.uyarilar.join(" · ");
@@ -2490,6 +2500,81 @@ $("#rehber-ileri").addEventListener("click", () => { if (rehberSira === REHBER.l
       durum.textContent = err.message;
       bildir(err.message, true);
     } finally { clearInterval(optSayac); btn.disabled = false; }
+  });
+
+  function paPuanHtml(p) {
+    if (!p) return "";
+    const renk = p.puan >= 80 ? "iyi" : p.puan >= 50 ? "orta" : "zayif";
+    return `<strong class="pa-puan ${renk}">${p.puan}/100</strong> <small>${p.kelime} kelime</small>`;
+  }
+  function paPuanGoster(p) {
+    if (!p) return;
+    $("#serbest-sonra-puan").innerHTML = paPuanHtml(p);
+    $("#serbest-eksikler").innerHTML = [...(p.eksikler || []).map((e) => e.ipucu), ...(p.uyarilar || [])].map((m) => `<li>${esc(m)}</li>`).join("")
+      || "<li>Eksik görünmüyor.</li>";
+  }
+  let paDenetimSayac;
+  ["#serbest-ik-edit", "#serbest-hr-edit"].forEach((sec) => $(sec)?.addEventListener("input", () => {
+    clearTimeout(paDenetimSayac);
+    paDenetimSayac = setTimeout(async () => {
+      try {
+        paPuanGoster(await api("/api/prompt-denetle", {
+          ilk_kare: $("#serbest-ik-edit").value, hareket: $("#serbest-hr-edit").value,
+          tur: $("#serbest-tur").value, motor: $("#serbest-motor").value,
+        }));
+      } catch { /* puan yalnız bilgi amaçlı */ }
+    }, 600);
+  }));
+  // Şablonlar: yalnız bu tarayıcıda saklanır
+  const PA_SABLON = SAKLAMA + "-prompt-sablonlari";
+  const paSablonlar = () => { try { return JSON.parse(localStorage.getItem(PA_SABLON) || "[]"); } catch { return []; } };
+  function paSablonlariCiz() {
+    const liste = paSablonlar();
+    $("#serbest-sablon-satir").hidden = !liste.length;
+    $("#serbest-sablonlar").innerHTML = liste.map((x, i) => `<option value="${i}">${esc(x.ad)}</option>`).join("");
+  }
+  $("#serbest-sablon-kaydet")?.addEventListener("click", () => {
+    const ad = (window.prompt("Şablona bir ad ver:", ($("#serbest-turkce").value || "").slice(0, 40)) || "").trim();
+    if (!ad) return;
+    const liste = paSablonlar().filter((x) => x.ad !== ad);
+    liste.unshift({ ad, turkce: $("#serbest-turkce").value, ilk_kare: $("#serbest-ik-edit").value, hareket: $("#serbest-hr-edit").value, tur: $("#serbest-tur").value });
+    try { localStorage.setItem(PA_SABLON, JSON.stringify(liste.slice(0, 50))); bildir("Şablon kaydedildi."); } catch { bildir("Şablon kaydedilemedi (tarayıcı depolaması kapalı).", true); }
+    paSablonlariCiz();
+  });
+  $("#serbest-sablon-yukle")?.addEventListener("click", () => {
+    const x = paSablonlar()[Number($("#serbest-sablonlar").value)];
+    if (!x) return;
+    $("#serbest-turkce").value = x.turkce || "";
+    $("#serbest-ik-edit").value = x.ilk_kare || "";
+    $("#serbest-hr-edit").value = x.hareket || "";
+    $("#serbest-duzenle-alan").hidden = false;
+    $("#serbest-ik-edit").dispatchEvent(new Event("input"));
+  });
+  $("#serbest-sablon-sil")?.addEventListener("click", () => {
+    const liste = paSablonlar();
+    liste.splice(Number($("#serbest-sablonlar").value), 1);
+    try { localStorage.setItem(PA_SABLON, JSON.stringify(liste)); } catch { /* yok say */ }
+    paSablonlariCiz();
+  });
+  paSablonlariCiz();
+  // Tek tıkla kurgudaki sahneye uygula
+  function paSahneleriDoldur() {
+    const sel = $("#serbest-sahne-sec");
+    if (!sel) return;
+    sel.innerHTML = D.sahneler.length
+      ? D.sahneler.map((s, i) => `<option value="${i}">${i + 1}. ${esc((s.metin || "").slice(0, 30))}</option>`).join("")
+      : `<option value="">Henüz kurgu yok</option>`;
+  }
+  $("#serbest-sahne-sec")?.addEventListener("focus", paSahneleriDoldur);
+  paSahneleriDoldur();
+  $("#serbest-sahneye-uygula")?.addEventListener("click", () => {
+    const s = D.sahneler[Number($("#serbest-sahne-sec").value)];
+    if (!s) { bildir("Önce 2. adımda bir kurgu oluştur.", true); return; }
+    s.ilk_kare = $("#serbest-ik-edit").value.trim();
+    s.hareket = $("#serbest-hr-edit").value.trim();
+    s.video_istemi = [s.hareket, s.ilk_kare].filter(Boolean).join(", ");
+    kaydet(); cizSahneler();
+    bildir(`İstem ${Number($("#serbest-sahne-sec").value) + 1}. sahneye uygulandı.`);
   });
 
   $("#serbest-uret-dugme")?.addEventListener("click", async () => {

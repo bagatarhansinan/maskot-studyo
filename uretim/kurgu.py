@@ -653,9 +653,10 @@ def baglanti_test_et(saglayici, api_anahtari=None, model=None, base_url=None):
         return {"tamam": False, "mesaj": str(err)}
 
 
-_HIZLI_KAMERA_RE = re.compile(r"\b(rapidly|quickly|sharply|whip\s+pan|fast\s+zoom|suddenly\s+zooms?)\b", re.IGNORECASE)
-_INCE_AG_RE = re.compile(r"\b(thousands\s+of\s+tiny|neural\s+network|interconnected\s+nodes|data\s+points|matrix\s+of\s+numbers|wireframe)\b", re.IGNORECASE)
-_ZAMAN_ATLAMA_RE = re.compile(r"\b(day\s+to\s+dusk|day\s+to\s+night|morph\s+into|transform\s+into|converge\s+to\s+form|time[- ]?lapse)\b", re.IGNORECASE)
+# Türkçe karşılıklar da yakalanır: anahtarsız (kural) modda istem Türkçe kalabiliyor
+_HIZLI_KAMERA_RE = re.compile(r"\b(rapidly|quickly|sharply|whip\s+pan|fast\s+zoom|suddenly\s+zooms?|hızla|hızlıca|aniden|birden)\b", re.IGNORECASE)
+_INCE_AG_RE = re.compile(r"\b(thousands\s+of\s+tiny|neural\s+network|interconnected\s+nodes|data\s+points|matrix\s+of\s+numbers|wireframe|binlerce\s+küçük|sinir\s+ağı|nöron\s+ağı|veri\s+noktaları)", re.IGNORECASE)
+_ZAMAN_ATLAMA_RE = re.compile(r"\b(day\s+to\s+dusk|day\s+to\s+night|morph\s+into|transform\s+into|converge\s+to\s+form|time[- ]?lapse|gündüzden\s+geceye|dönüşüyor|dönüşür)", re.IGNORECASE)
 _SADECE_ZOOM_RE = re.compile(r"^(slow(?:ly)?\s+)?(cinematic\s+)?(camera\s+)?(zoom(?:s|ing)?\s+(in|out)|pan(?:s|ning)?|push(?:es|ing)?\s+in)[\s.,!]*$", re.IGNORECASE)
 
 
@@ -915,6 +916,155 @@ def kurgu_uret(
     return _anlatim_noktala(secilen)
 
 
+# ── Prompt Atölyesi: LLM'siz (kural tabanlı) denetim ve iyileştirme ──────────────────────────────
+# Formüller: FLUX.2 = özne + eylem + stil + bağlam (ilk kelimeler daha ağır, negatif istem yok);
+# Wan I2V = hareket + kamera (ilk kare tarifi tekrarlanır); LTX = ana eylem tek cümle, ≤200 kelime.
+_PA_KALIP = {
+    "kamera": re.compile(
+        r"(camera|\bshot\b|close[- ]?up|wide[- ]angle|\bwide\b|macro|aerial|overhead|low[- ]angle|high[- ]angle|eye[- ]level|"
+        r"dolly|\bpan\b|\btilt|orbit|tracking|push(?:es)?[- ]in|pull(?:s)?[- ]out|static|fixed|kamera|yakın plan|geniş plan|"
+        r"orta plan|çekim|kuşbakışı|alçak açı|yüksek açı|makro|yakınlaş|uzaklaş|takip)", re.IGNORECASE),
+    "isik": re.compile(
+        r"(light|\blit\b|sun|golden hour|backlit|neon|shadow|glow|dusk|dawn|moon|candle|lamp|ışı|ışık|güneş|gün batım|"
+        r"gün doğum|altın saat|gölge|parla|mum\b|lamba|şafak|alacakaranlık|aydınlat)", re.IGNORECASE),
+    "stil": re.compile(
+        r"(lens|\d+\s?mm\b|f/\d|depth of field|bokeh|cinematic|photo|film|style|illustration|render|watercolor|anime|"
+        r"realistic|sinematik|fotoğraf|gerçekçi|çizim|suluboya|illüstrasyon|alan derinliği|bulanık arka|\b3[bd]\b)", re.IGNORECASE),
+    "hareket": re.compile(
+        r"(\b\w+(?:ıyor|iyor|uyor|üyor)\b|\b(?:akan|düşen|yükselen|dönen|uçan|sallanan|yürüyen|süzülen|tüten|esen|"
+        r"dalgalanan|sıçrayan|yağan|koşan)\b|\b(?:flow|fall|rise|rising|drift|swirl|walk|run|turn|sway|flicker|ripple|spin|"
+        r"fly|flies|float|mov|roll|splash|pour|blow|wav|rotat|glid|crawl|jump|danc|steam|melt|grow|bloom|sway|drip|swim)\w*)",
+        re.IGNORECASE),
+}
+# Harf sınıfı büyük/küçük duyarlı kalmalı: IGNORECASE 'İ'yi 'i' ile eşliyor, İngilizce metni Türkçe sanıyordu
+_PA_TR_RE = re.compile(r"[çğıöşüÇĞİÖŞÜ]|\b(?i:ve|bir|bu|ile|gibi|için|arka|üstünde|içinde)\b")
+_PA_IPUCU = {
+    "ozne": "Özne belli değil: karede ne görünüyor? (ör. 'buharı tüten çay bardağı').",
+    "kamera": "Kamera/kadraj yok: 'yakın plan', 'geniş plan' ya da 'alçak açı' gibi bir çekim ekle.",
+    "isik": "Işık yok: 'altın saat güneşi', 'yumuşak pencere ışığı' ya da 'neon' gibi bir ışık kaynağı ekle.",
+    "stil": "Görünüm yok: 'sinematik fotoğraf, 35mm lens, arka planı bulanık' gibi bir stil seç.",
+    "hareket": "Hareket yok: sahnede ne oluyor? (ör. 'buhar yükseliyor', 'yapraklar düşüyor').",
+}
+_PA_AGIRLIK = {
+    "video": {"ozne": 30, "hareket": 25, "kamera": 15, "isik": 15, "stil": 15},
+    "gorsel": {"ozne": 35, "kamera": 20, "isik": 25, "stil": 20},
+}
+_PA_AZAMI_KELIME = {"flux": 80, "longcat": 90, "wan": 120, "ltx": 200, "framepack": 120}
+_PA_EK = {
+    "kamera": "medium close-up shot, eye-level",
+    "kamera_genis": "wide establishing shot, eye-level",
+    "isik": "soft natural light with gentle shadows",
+    "stil": {"longcat": "cinematic photograph, rich natural detail, 50mm lens, shallow depth of field",
+             "flux": "photorealistic, 35mm lens, shallow depth of field, sharp focus on the subject",
+             "genis": "photorealistic, 24mm wide lens, deep focus, crisp detail from foreground to horizon"},
+    "hareket": "gentle natural movement in the scene",
+    "kamera_hareket": {"wan": "slow smooth camera push-in", "ltx": "the camera slowly pushes in",
+                       "framepack": "steady camera with a gentle slow drift"},
+}
+# \b şart: 'bardağında' içindeki 'dağ' çay bardağını manzara sanıyordu (tur 3)
+_PA_MANZARA_RE = re.compile(r"\b(manzara|kalıntı|dağ|şehir|orman|deniz|göl(?!ge)|vadi|çöl|sahil|gökyüzü|uzay|ufuk|kıyı|plaj|balon|kapadokya|landscape|city|mountain|forest|shore|beach|horizon|balloon|cappadocia|sky|\bsea\b|lake|valley|desert|ruins|skyline|space)", re.IGNORECASE)
+_PA_KADRAJ = {"9:16": "vertical 9:16 composition", "16:9": "widescreen 16:9 composition", "1:1": "square 1:1 composition"}
+# Görsel modellerin tanımadığı yerel nesneler (tur 2'de FLUX simidi pizza, Galata'yı cami çizdi): görünüşünü İngilizce tarif et
+_PA_KULTUR = (
+    (r"\bsimit", "simit: ring-shaped Turkish bread crusted with sesame seeds"),
+    (r"çay bardağ|tea glass|tea cup", "tulip-shaped clear Turkish tea glass with red tea on a small saucer"),
+    (r"galata", "Galata Tower: round medieval stone tower with a conical grey roof"),
+    (r"türk kahve|turkish coffee", "Turkish coffee in a small porcelain cup with thick foam"),
+    (r"kapadokya|cappadocia", "Cappadocia: fairy chimney rock formations"),
+    (r"lokum|turkish delight", "Turkish delight cubes dusted with powdered sugar"),
+    (r"nazar", "blue glass evil eye bead"),
+    (r"vapur|ferry", "white Bosphorus passenger ferry"),
+)
+NEGATIF_BILGI = {
+    "flux": ("", "FLUX.2 olumsuz (negatif) istem kullanmaz: 'bulanık olmasın' yerine 'her yer net' gibi istediğini yaz."),
+    "longcat": ("", "İstemediğin şeyi yazma; görmek istediğini olumlu cümleyle tarif et."),
+    "wan": ("blurry, distorted, deformed hands, extra hands, watermark, text, subtitles (+ Wan'ın resmî Çince listesi)",
+            "Wan'ın resmî negatif istemi otomatik eklenir: bulanıklık, bozuk el/yüz, yazı ve filigranı engeller."),
+    "ltx": ("worst quality, inconsistent motion, blurry, jittery, distorted",
+            "LTX için önerilen negatif istem: titreme, bulanıklık ve bozulmayı azaltır."),
+    "framepack": ("", "FramePack ilk kareye çok sadıktır; istemediğin şeyi yazmak yerine hareketi net tarif et."),
+}
+
+
+def prompt_puanla(ilk_kare="", hareket="", tur="video", motor="flux"):
+    """İstemi LLM'siz puanlar (0-100) ve eksik parçaları Türkçe ipucuyla döndürür."""
+    metin = f"{ilk_kare or ''} {hareket or ''}".strip()
+    kelimeler = re.findall(r"[\w/]+", metin)
+    var = {ad: bool(k.search(metin)) for ad, k in _PA_KALIP.items()}
+    # Özne: kalıplara düşmeyen en az bir içerik kelimesi kalmalı
+    kalan = [w for w in kelimeler if len(w) > 2 and not any(k.fullmatch(w) or k.match(w) for k in _PA_KALIP.values())]
+    var["ozne"] = len(kalan) >= 1
+    agirlik = _PA_AGIRLIK["gorsel" if tur == "gorsel" else "video"]
+    puan = sum(p for ad, p in agirlik.items() if var[ad])
+    eksikler = [{"alan": ad, "ipucu": _PA_IPUCU[ad]} for ad in agirlik if not var[ad]]
+    denetim = gorsel_prompt_denetle(ilk_kare, hareket if tur == "video" else "")
+    puan -= 10 * len(denetim)
+    uyarilar = list(denetim)
+    if len(kelimeler) < 6:
+        puan -= 10
+        uyarilar.append("İstem çok kısa; 15-60 kelime çoğu motor için idealdir.")
+    if _PA_TR_RE.search(metin):
+        puan -= 15
+        uyarilar.append("İstem Türkçe: motorlar İngilizce istemle daha tutarlı çalışır; 'Yerel çeviri' ya da bir yapay zekâ seç.")
+    if len(kelimeler) > _PA_AZAMI_KELIME.get(motor, 120):
+        puan -= 10
+        uyarilar.append(f"İstem uzun ({len(kelimeler)} kelime); önemli olanı başa al, gereksizi sil.")
+    return {"puan": max(0, min(100, puan)), "eksikler": eksikler, "uyarilar": uyarilar, "kelime": len(kelimeler)}
+
+
+def _once_puani(ham, tur, motor):
+    return prompt_puanla("", ham, tur, motor) if tur == "video" else prompt_puanla(ham, "", tur, motor)
+
+
+def prompt_kural_iyilestir(metin, motor="wan", *, tur="video", ilk_kare_motor="flux", en_boy="9:16", kaynak=None):
+    """Anahtar/LLM olmadan motor formülüne göre eksik parçaları İngilizce ekler (kullanıcının sözlerine dokunmaz)."""
+    ham = re.sub(r"\s+", " ", (metin or "").strip()).strip(" .,")
+    if not ham:
+        raise ValueError("Önce ne üretmek istediğini Türkçe veya İngilizce yaz.")
+    gorsel_motor = motor if tur == "gorsel" else ilk_kare_motor
+    var = {ad: bool(k.search(ham)) for ad, k in _PA_KALIP.items()}
+    ik = [ham]
+    eklenen = []
+    kultur = [tarif for kalip, tarif in _PA_KULTUR if re.search(kalip, f"{ham} {kaynak or ''}", re.IGNORECASE)]
+    if kultur:
+        ik += kultur; eklenen.append("yerel nesne tarifi")
+    # Manzara ya da geniş plan: yakın plan + sığ alan derinliği yerine geniş açı + derin odak
+    genis = bool(_PA_MANZARA_RE.search(f"{ham} {kaynak or ''}") or re.search(r"\b(wide|geniş)", ham, re.IGNORECASE))
+    if not var["kamera"]:
+        ik.append(_PA_EK["kamera_genis" if genis else "kamera"]); eklenen.append("kadraj")
+    if not var["isik"]:
+        ik.append(_PA_EK["isik"]); eklenen.append("ışık")
+    if not var["stil"]:
+        ik.append(_PA_EK["stil"]["genis" if genis else gorsel_motor] if genis or gorsel_motor in _PA_EK["stil"]
+                  else _PA_EK["stil"]["flux"]); eklenen.append("lens/stil")
+    ik.append(_PA_KADRAJ.get(en_boy, _PA_KADRAJ["9:16"]))
+    ilk_kare = ", ".join(ik)
+    hareket = ""
+    if tur == "video":
+        hr = [ham if var["hareket"] else f"{ham}, {_PA_EK['hareket']}"]
+        if not re.search(r"(dolly|\bpan\b|orbit|tracking|push|pull|fixed|static|kamera|camera)", ham, re.IGNORECASE):
+            hr.append(_PA_EK["kamera_hareket"].get(motor, _PA_EK["kamera_hareket"]["wan"])); eklenen.append("kamera hareketi")
+        if not var["hareket"]:
+            eklenen.append("hareket")
+        hareket = ", ".join(hr)
+    # Wan I2V: hareket + ilk kare tarifi tek istemde (tekrarlar ayıklanır)
+    video_istemi = ", ".join(dict.fromkeys(", ".join((hareket, ilk_kare) if hareket else (ilk_kare,)).split(", ")))
+    turkce = bool(_PA_TR_RE.search(ham))
+    aciklama = ("Eklenenler: " + ", ".join(eklenen) + "." if eklenen else "İstem zaten tam; yalnız kadraj eklendi.")
+    if turkce:
+        aciklama += (" Metin Türkçe kaldı: FLUX.2 ve Wan Türkçeyi kısmen anlar ama İngilizce daha tutarlıdır;"
+                     " 'Yerel çeviri' seçeneği ücretsiz çevirir.")
+    neg, neg_ac = NEGATIF_BILGI.get(motor if tur == "video" else gorsel_motor, ("", ""))
+    return {
+        "ilk_kare": ilk_kare[:600], "hareket": hareket[:500], "video_istemi": video_istemi[:700],
+        "aciklama": aciklama, "uyarilar": gorsel_prompt_denetle(ilk_kare, hareket),
+        "motor": motor, "tur": tur, "yontem": "kural",
+        "once": _once_puani(kaynak or ham, tur, motor),
+        "sonra": prompt_puanla(ilk_kare, hareket, tur, motor),
+        "negatif": neg, "negatif_aciklama": neg_ac, "turkce_kaldi": turkce,
+    }
+
+
 def prompt_optimize_et(
     turkce_istem: str,
     motor: str,
@@ -985,6 +1135,7 @@ def prompt_optimize_et(
     aciklama = str(ham_sonuc.get("aciklama") or "").strip()[:300]
     video_istemi = ". ".join(p for p in (ilk_kare, hareket) if p)[:600]
     uyarilar = gorsel_prompt_denetle(ilk_kare, hareket if tur == "video" else "")
+    neg, neg_ac = NEGATIF_BILGI.get(motor, ("", ""))
     return {
         "ilk_kare": ilk_kare,
         "hareket": hareket,
@@ -993,6 +1144,10 @@ def prompt_optimize_et(
         "uyarilar": uyarilar,
         "motor": motor,
         "tur": tur,
+        "yontem": "llm",
+        "once": _once_puani(ham, tur, motor),
+        "sonra": prompt_puanla(ilk_kare, hareket if tur == "video" else "", tur, motor),
+        "negatif": neg, "negatif_aciklama": neg_ac,
     }
 
 
