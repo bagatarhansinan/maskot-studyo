@@ -2238,7 +2238,8 @@ def blender_onizle_uc(g: dict = Body(...)):
     """Seçili maskot ve Blender ayarlarıyla hızlı 3B önizleme karesi (PNG) veya kısa 3B klip (MP4/WebM) render eder."""
     from uretim.ek_motor import blender_uret, blender_yolu
     if not blender_yolu():
-        raise HTTPException(409, "Blender 4.2+ bulunamadı. Bilgisayarına Blender kurup tekrar dene.")
+        raise HTTPException(409, "Blender bulunamadı. blender.org'dan Blender 4.2 veya daha yeni sürümü kurup tekrar dene "
+                                 "(farklı klasöre kurduysan BLENDER_YOLU ortam değişkenine blender.exe yolunu yaz).")
     maskot = g.get("maskot") if g.get("maskot") in P.maskot_klasorleri() else "maskot"
     tur = "video" if g.get("tur") == "video" else "kare"
     en_boy = g.get("en_boy") if g.get("en_boy") in EN_BOY_ORANLARI else "9:16"
@@ -2255,7 +2256,8 @@ def blender_onizle_uc(g: dict = Body(...)):
     os.makedirs(hedef_kok, exist_ok=True)
     damga = time.strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:6]
     seffaf_video = (tur == "video" and ayar.get("arka_plan") == "seffaf")
-    uzanti = ".png" if tur == "kare" else (".webm" if seffaf_video else ".mp4")
+    # Şeffaf klip: WebM (tarayıcı/HyperFrames) ya da MOV ProRes 4444 (Premiere, DaVinci, CapCut masaüstü)
+    uzanti = ".png" if tur == "kare" else ((".mov" if g.get("bicim") == "mov" else ".webm") if seffaf_video else ".mp4")
     hedef = os.path.join(hedef_kok, f"{damga}_blender{uzanti}")
 
     def fn(log):
@@ -2278,7 +2280,8 @@ def blender_onizle_uc(g: dict = Body(...)):
             "maskot": maskot,
         }
 
-    return is_baslat("blender", fn, kilit=False)
+    # Klip ekran kartını saniyelerce meşgul eder: başka GPU üretimiyle aynı anda çalışmasın (tek kare hafif, serbest)
+    return is_baslat("blender", fn, kilit=(tur == "video"))
 
 
 def _mevcut_sunucu_denetle(port):

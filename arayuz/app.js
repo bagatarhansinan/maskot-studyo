@@ -23,6 +23,9 @@ const YARDIM = {
   "maskot-yer": ["Maskot yeri", "Ortada büyük, sağda ya da solda küçük. Maskot + video türünde maskot her seçimde telefon uygulamasının düğmelerine ve alttaki açıklama yazısına değmeyecek yükseklikte durur; konuşurken kelimelerle birlikte hafifçe zıplar."],
   telaffuz: ["Telaffuz kontrolü", "Açıksa her sahne okunduktan sonra Whisper ile kontrol edilir; yanlış okunan sahne yeniden seslendirilir, şüpheli sözcükler bildirilir. Kontrol, ekran kartı sıradaki sahneyi okurken işlemcide yapılır, bu yüzden üretimi pek yavaşlatmaz."],
   "video-motor": ["Hangi motoru seçmeliyim?", "Emin değilsen Wan 2.2'yi seç: lisansı ticari kullanıma serbest (Apache-2.0) ve kalitesi yüksek. Her sahne önce tek bir resim (ilk kare) olarak çizilir, sonra motor bu resmi birkaç saniyelik harekete çevirir. Süre ekran kartına bağlıdır; 8 GB kartta sahne başına birkaç dakika sürer (Hızlı ~3 dk, Dengeli ~8 dk). Hızlı mod taslak içindir; son sürümü Dengeli ile üret. ⚠ işaretli motorların lisansı ticari kullanımda kısıtlıdır. Ekran kartı belleği yetmezse uygulama otomatik olarak daha hafif ayarla tekrar dener."],
+  blender: ["Blender 3B Stüdyo", "Robot kediyi ya da kendi maskotunu ücretsiz Blender programıyla 3B sahnede çizer. Önce bir hazır sahne seç, 'Hızlı 3B Kare Önizle' ile birkaç saniyede bak; beğenmezsen Türkçe yaz (ör. 'ışığı ısıt, zıplasın') ve tekrar önizle. Beğenince klibi üret ya da 'Sahnelere uygula' ile videoda kullan. Konuşma hareketinde robot kedinin ağzı anlatımın sesine göre açılıp kapanır."],
+  "blender-hazir": ["Hazır sahneler", "Tek tıkla ışık, arka plan, dekor ve kamerayı birlikte ayarlar. 'Video üstü' seçeneği arka planı şeffaf yapar: karakter başka bir videonun ya da temanın üstünde durur."],
+  "blender-bicim": ["Şeffaf klip biçimi", "Arka plan şeffafken klip iki biçimde kaydedilebilir. WebM küçüktür, tarayıcıda ve bu uygulamada çalışır. MOV (ProRes 4444) büyüktür ama Premiere, DaVinci Resolve ve CapCut masaüstünde şeffaf katman olarak sorunsuz açılır."],
   uret: ["Üretim", "Her şey bilgisayarında hazırlanır. Tamamlanan klipler bitmeden izlenebilir, hata olursa yalnız başarısız sahne tekrar denenir."],
 };
 const REHBER = [
@@ -2557,6 +2560,15 @@ $("#rehber-ileri").addEventListener("click", () => { if (rehberSira === REHBER.l
     govde_renk: "#F7FAFA", vurgu_renk: "#249E94", atki_renk: "#D9A838", goz_renk: "#1FD6CC",
     ana_isik_renk: "", kenar_isik_renk: "",
   };
+  // Hazır sahneler: ışık + arka plan + dekor + kamerayı birlikte ayarlar (acemi için tek tık)
+  const BL_HAZIR = {
+    studyo: { isik_modu: "studyo", arka_plan: "studyo_koyu", dekor: "podyum", kamera: "yavas_gecis" },
+    krem: { isik_modu: "sicak", arka_plan: "studyo_krem", dekor: "yok", kamera: "yakinlas" },
+    neon: { isik_modu: "neon", arka_plan: "neon_oda", dekor: "neon_halka", kamera: "orbit" },
+    gun_batimi: { isik_modu: "gun_batimi", arka_plan: "studyo_koyu", dekor: "podyum", kamera: "yakinlas" },
+    uzay: { isik_modu: "gece", arka_plan: "uzay", dekor: "yildizlar", kamera: "orbit" },
+    seffaf: { isik_modu: "studyo", arka_plan: "seffaf", dekor: "yok", kamera: "sabit" },
+  };
   function blenderSecenekleriDoldur() {
     const bSec = D.bilgi?.blender_secenekleri;
     if (!bSec) return;
@@ -2625,6 +2637,13 @@ $("#rehber-ileri").addEventListener("click", () => { if (rehberSira === REHBER.l
   blAlanBagla("#bl-goz-renk", "goz_renk");
 
   document.addEventListener("click", (e) => {
+    const hazir = e.target.closest("[data-bl-hazir]");
+    if (hazir && BL_HAZIR[hazir.dataset.blHazir]) {
+      D.blenderAyar = { ...BL_VARSAYILAN, ...(D.blenderAyar || {}), ...BL_HAZIR[hazir.dataset.blHazir] };
+      blenderFormYenile();
+      kaydet();
+      if ($("#bl-prompt-ozet")) $("#bl-prompt-ozet").textContent = `Hazır sahne uygulandı: ${hazir.textContent.trim()}. Şimdi "Hızlı 3B Kare Önizle" ile bak.`;
+    }
     const ornek = e.target.closest("[data-bl-ornek]");
     if (ornek && $("#bl-prompt")) {
       $("#bl-prompt").value = ornek.dataset.blOrnek;
@@ -2669,7 +2688,7 @@ $("#rehber-ileri").addEventListener("click", () => { if (rehberSira === REHBER.l
     const b1 = $("#bl-kare-onizle"), b2 = $("#bl-video-uret");
     if (b1) b1.disabled = true;
     if (b2) b2.disabled = true;
-    durum.textContent = tur === "kare" ? "Blender hızlı 3B kare render ediyor (~2 sn)…" : "Blender 3B klip render ediyor…";
+    durum.textContent = tur === "kare" ? "Blender hızlı 3B kare render ediyor (~4 sn)…" : "Blender 3B klip render ediyor…";
     try {
       const { id } = await api("/api/blender-onizle", {
         maskot: D.maskot,
@@ -2677,9 +2696,12 @@ $("#rehber-ileri").addEventListener("click", () => { if (rehberSira === REHBER.l
         tur,
         en_boy: $("#bl-enboy")?.value || D.enBoy || "9:16",
         sure_sn: Number($("#bl-sure")?.value || 3.5),
+        bicim: $("#bl-bicim")?.value || "webm",
       });
       const is = await isBekle(id, (g) => {
-        durum.textContent = `${tur === "kare" ? "3B kare çiziliyor" : "3B klip render ediliyor"} (${g.gecen_sn || 0} sn)…`;
+        const kare = [...(g.log || [])].reverse().map((l) => /BLENDER_KARE (\d+)\/(\d+)/.exec(l)).find(Boolean);
+        const ilerleme = kare ? ` · kare ${kare[1]}/${kare[2]}` : "";
+        durum.textContent = `${tur === "kare" ? "3B kare çiziliyor" : "3B klip render ediliyor"} (${g.gecen_sn || 0} sn${ilerleme})…`;
       });
       if (is.durum !== "bitti") throw new Error(is.hata || "Blender render tamamlanamadı.");
       const s = is.sonuc;
@@ -2690,6 +2712,13 @@ $("#rehber-ileri").addEventListener("click", () => { if (rehberSira === REHBER.l
            <div class="satir">
              <a class="dugme ana" href="${esc(s.url)}" download="${esc(s.ad)}">PNG indir</a>
              <button type="button" class="dugme" id="bl-prompt-odak">✏️ Prompt ile düzelt</button>
+             <span class="not">${esc(s.yol)}</span>
+           </div>`
+        : s.ad.endsWith(".mov")
+        ? `<h3>Blender 3B Klip Hazır (MOV · ProRes 4444, şeffaf)</h3>
+           <p class="not">Tarayıcı MOV dosyasını gösteremez; indirip Premiere, DaVinci Resolve ya da CapCut'ta aç.</p>
+           <div class="satir">
+             <a class="dugme ana" href="${esc(s.url)}" download="${esc(s.ad)}">Klibi indir</a>
              <span class="not">${esc(s.yol)}</span>
            </div>`
         : `<h3>Blender 3B Klip Hazır</h3>

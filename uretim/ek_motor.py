@@ -201,10 +201,42 @@ BLENDER_SECENEKLERI = {
 
 
 def blender_yolu():
+    elle = os.environ.get("BLENDER_YOLU", "").strip().strip('"')
+    if elle and os.path.isfile(elle):
+        return elle
+    # "Blender 4.10" > "Blender 4.9": sürüm numarasına göre sırala
     adaylar = sorted(
-        Path(os.environ.get("ProgramFiles", "C:/Program Files")).glob("Blender Foundation/Blender */blender.exe")
+        Path(os.environ.get("ProgramFiles", "C:/Program Files")).glob("Blender Foundation/Blender */blender.exe"),
+        key=lambda p: [int(x) for x in re.findall(r"\d+", p.parent.name)],
     )
     return shutil.which("blender") or (str(adaylar[-1]) if adaylar else None)
+
+
+def ses_zarfi(wav_yol, bas=0.0, sure=None, fps=24):
+    """16 bit PCM WAV'ın [bas, bas+sure] diliminden kare başına 0..1 konuşma genliği (dudak senkronu için)."""
+    import array
+    import wave
+    with wave.open(str(wav_yol), "rb") as w:
+        if w.getsampwidth() != 2:
+            return []
+        hz, kanal = w.getframerate(), w.getnchannels()
+        w.setpos(min(w.getnframes(), max(0, int(bas * hz))))
+        n = w.getnframes() - w.tell() if sure is None else int(sure * hz)
+        ornek = array.array("h", w.readframes(max(0, n)))
+    adim = max(1, int(hz / fps)) * kanal
+    rms = [(sum(x * x for x in ornek[i:i + adim:kanal * 4]) / max(1, len(ornek[i:i + adim:kanal * 4]))) ** 0.5
+           for i in range(0, len(ornek), adim)]
+    if not rms:
+        return []
+    tepe = sorted(rms)[int(len(rms) * 0.95)] or 1.0
+    esik = tepe * 0.08  # nefes / oda gürültüsünde ağız kapalı kalsın
+    ham = [min(1.0, max(0.0, (r - esik) / max(1.0, tepe - esik))) for r in rms]
+    # Hızlı açılma, yavaş kapanma: ağız titremesin
+    zarf, onceki = [], 0.0
+    for v in ham:
+        onceki = v if v > onceki else onceki * 0.6 + v * 0.4
+        zarf.append(round(onceki, 3))
+    return zarf
 
 
 def _hf_dosya_var(desen, hf_hub=None):
@@ -708,11 +740,15 @@ def blender_uret(
 ):
     exe = blender_yolu()
     if not exe:
-        raise ValueError("Blender 4.2 veya daha yeni bir sürüm kurun.")
+        raise ValueError("Blender bulunamadı. blender.org'dan Blender 4.2 veya daha yeni bir sürüm kur "
+                         "(farklı bir klasöre kurduysan BLENDER_YOLU ortam değişkenine blender.exe yolunu yaz).")
     with tempfile.TemporaryDirectory() as tmp:
         cfg = dict(ayar) if isinstance(ayar, dict) else {}
         if tek_kare:
             cfg["tek_kare"] = True
+        cfg.setdefault("ornek", 32 if tek_kare else 16)
+        # Takılan bir render sonsuza kadar beklemesin: ~1,5 sn/kare + açılış payı
+        cfg.setdefault("zaman_siniri", 90 + float(sure) * 24 * 1.5)
         if maskot_klasor and not cfg.get("karakter_turu"):
             cfg["karakter_turu"] = "3d_robot" if maskot_klasor == "maskot" else "maskot_sahne"
         if cfg.get("karakter_turu") == "maskot_sahne" and not cfg.get("maskot_png"):
@@ -726,7 +762,7 @@ def blender_uret(
                 cfg["maskot_png"] = seffaf_yol
 
         cmd = [
-            exe, "-b", "--factory-startup", "--python-exit-code", "1", "-P",
+            exe, "-b", "--factory-startup", "-noaudio", "-q", "--python-exit-code", "1", "-P",
             str(ROOT / "uretim/blender_sahne.py"), "--",
             tmp, str(sure), str(cfg.get("poz") or poz or "anlatiyor"),
             str(cfg.get("hareket") or hareket or ""), str(cfg.get("kamera") or kamera or "yavas_gecis"),
@@ -736,7 +772,15 @@ def blender_uret(
             with open(cfg_yol, "w", encoding="utf-8") as f:
                 json.dump(cfg, f, ensure_ascii=False)
             cmd.append(cfg_yol)
-        calis(cmd)
+        try:
+            calis(cmd)
+        except RuntimeError as hata:
+            if "BLENDER_ZAMAN_ASIMI" in str(hata):
+                raise RuntimeError(
+                    f"Blender render'ı {cfg['zaman_siniri']:.0f} sn sınırını aştı ve durduruldu. Klip süresini kısalt "
+                    "ya da ekran kartını kullanan diğer programları (oyun, başka üretim) kapatıp tekrar dene."
+                ) from hata
+            raise
 
         if tek_kare:
             ilk_png = os.path.join(tmp, "0001.png")
@@ -746,9 +790,17 @@ def blender_uret(
             shutil.copyfile(ilk_png, kaynak)
             return
 
-        seffaf = str(kaynak).lower().endswith(".webm")
-        gecici = str(kaynak) + (".tmp.webm" if seffaf else ".tmp.mp4")
-        if seffaf:
+        uzanti = os.path.splitext(str(kaynak).lower())[1]
+        seffaf = uzanti == ".webm"
+        gecici = str(kaynak) + ".tmp" + (uzanti if uzanti in (".webm", ".mov") else ".mp4")
+        if uzanti == ".mov":
+            # ProRes 4444 + alfa: Premiere / DaVinci / CapCut masaüstünde şeffaf katman olarak açılır
+            calis([
+                ffmpeg, "-y", "-loglevel", "error", "-framerate", "24", "-i",
+                str(Path(tmp) / "%04d.png"),
+                "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-vendor", "apl0", gecici,
+            ])
+        elif seffaf:
             calis([
                 ffmpeg, "-y", "-loglevel", "error", "-framerate", "24", "-i",
                 str(Path(tmp) / "%04d.png"),

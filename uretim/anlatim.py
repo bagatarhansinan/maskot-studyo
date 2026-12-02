@@ -606,6 +606,8 @@ def klip_parmak_izi_detay(sahne, sure, mod, varsayilan_motor="wan", *, en_boy="9
         },
         "sure": round(float(sure), 2) if sure is not None else None,
     }
+    if cozum["motor"] == "blender":
+        detay["dudak"] = sahne.get("metin", "")  # ağız senkronu metne/sese bağlı
     return _parmak_izi(detay), detay
 
 
@@ -940,9 +942,15 @@ def sahne_kliplerini_hazirla(
                 _durum_yaz("asama", asama=f"klip_{i+1}", sahne=i + 1, toplam=len(sahneler), motor="blender",
                            aciklama=f"{i+1}. sahne Blender 3B Stüdyo ile render ediliyor")
                 from uretim.ek_motor import blender_uret
-                b_kw = {}
-                if sahne.get("blender_ayar"):
-                    b_kw["ayar"] = sahne["blender_ayar"]
+                b_kw = {"ayar": dict(sahne.get("blender_ayar") or {})}
+                if hiz_modu == "hizli":
+                    b_kw["ayar"]["ornek"] = 8
+                if sahne.get("_ses") and os.path.isfile(sahne["_ses"]):
+                    from uretim.ek_motor import ses_zarfi
+                    try:
+                        b_kw["ayar"]["agiz_zarf"] = ses_zarfi(sahne["_ses"], zamanlar[i][0], sure)
+                    except (OSError, EOFError, ValueError) as hata:
+                        print(f"Klip {i+1}: ses zarfı okunamadı, yapay konuşma ritmi kullanılacak ({hata})", flush=True)
                 if sahne.get("_maskot"):
                     b_kw["maskot_klasor"] = sahne["_maskot"]
                 blender_uret(
@@ -1305,6 +1313,8 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
             s["_en_boy"] = en_boy_sec
             if senaryo.get("maskot"):
                 s["_maskot"] = senaryo["maskot"]
+            if not sessiz_mod:
+                s["_ses"] = anlatim
         sahne_kliplerini_hazirla(
             sahneler, zamanlar, varlik, senaryo.get("konu", ""),
             mod=mod, varsayilan_motor=varsayilan_motor,

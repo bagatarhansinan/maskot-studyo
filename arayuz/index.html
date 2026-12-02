@@ -138,7 +138,7 @@
     <div class="kutu" id="blender-studyo" hidden>
       <div class="bl-ust">
         <div>
-          <h2>Blender 3B Sahne Atölyesi</h2>
+          <h2>Blender 3B Sahne Atölyesi <button class="soru" data-yardim="blender" aria-label="Yardım: Blender 3B Stüdyo">?</button></h2>
           <p class="not">Aşağıdan maskotunu seç, sahneyi Türkçe tarif et ve beğenmezsen yeni bir düzeltme prompt'u yazarak anında güncelle.</p>
         </div>
         <div class="bl-maskot-rozet" id="bl-maskot-rozet">
@@ -171,6 +171,16 @@
             <option value="LM Studio">LM Studio (Yerel)</option>
             <option value="Ozel">Özel URL</option>
           </select></label>
+      </div>
+
+      <div class="ornek-serit">
+        <span class="ornek-etiket">Hazır sahneler <button class="soru" data-yardim="blender-hazir" aria-label="Yardım: hazır sahneler">?</button></span>
+        <button type="button" class="cip" data-bl-hazir="studyo">Temiz stüdyo</button>
+        <button type="button" class="cip" data-bl-hazir="krem">Sıcak krem</button>
+        <button type="button" class="cip" data-bl-hazir="neon">Neon gece</button>
+        <button type="button" class="cip" data-bl-hazir="gun_batimi">Gün batımı</button>
+        <button type="button" class="cip" data-bl-hazir="uzay">Uzay</button>
+        <button type="button" class="cip" data-bl-hazir="seffaf">Video üstü (şeffaf)</button>
       </div>
 
       <label class="alan">
@@ -213,13 +223,19 @@
       </div>
 
       <div class="satir">
-        <button type="button" class="dugme ana" id="bl-kare-onizle">🖼 Hızlı 3B Kare Önizle (~2 sn)</button>
+        <button type="button" class="dugme ana" id="bl-kare-onizle">🖼 Hızlı 3B Kare Önizle (~4 sn)</button>
         <button type="button" class="dugme" id="bl-video-uret">🎬 3B Klip Üret</button>
         <select id="bl-sure" style="width:auto;min-width:96px" aria-label="Blender klip süresi">
           <option value="2.5">2.5 sn</option>
           <option value="3.5" selected>3.5 sn</option>
           <option value="5.0">5 sn</option>
+          <option value="8.0">8 sn</option>
         </select>
+        <select id="bl-bicim" style="width:auto" aria-label="Şeffaf klip biçimi" title="Arka plan şeffafken klibin dosya biçimi">
+          <option value="webm" selected>Şeffaf: WebM</option>
+          <option value="mov">Şeffaf: MOV ProRes 4444</option>
+        </select>
+        <button class="soru" data-yardim="blender-bicim" aria-label="Yardım: şeffaf klip biçimi">?</button>
         <button type="button" class="dugme" id="bl-kurguya-aktar" style="margin-left:auto">✓ Sahnelere uygula &amp; Kurguya geç →</button>
       </div>
       <p class="not" id="bl-render-durum" role="status"></p>

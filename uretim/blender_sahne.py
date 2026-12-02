@@ -3,7 +3,11 @@ import json
 import math
 import os
 import sys
+import time
+import warnings
 from mathutils import Vector
+
+warnings.filterwarnings("ignore", category=DeprecationWarning)  # Blender 5.x use_nodes uyarıları günlüğü kirletmesin
 
 args = sys.argv[sys.argv.index("--") + 1:]
 folder = args[0]
@@ -34,6 +38,10 @@ kamera_hiz = max(0.3, min(2.5, float(cfg.get("kamera_hiz") or 1.0)))
 tek_kare = bool(cfg.get("tek_kare", False))
 res_w = max(256, min(1280, int(cfg.get("genislik") or 512)))
 res_h = max(256, min(1280, int(cfg.get("yukseklik") or 512)))
+ornek = max(4, min(64, int(cfg.get("ornek") or 16)))
+zaman_siniri = float(cfg.get("zaman_siniri") or 0)
+# Ağız/konuşma zarfı: kare başına 0..1 (24 fps). Yoksa "konusma" hareketinde hece ritminde yapay zarf.
+agiz_zarf = [max(0.0, min(1.0, float(x))) for x in (cfg.get("agiz_zarf") or [])][:2000]
 
 
 def _renk_coz(val, varsayilan):
@@ -64,7 +72,7 @@ except TypeError:
     scene.render.engine = "BLENDER_EEVEE_NEXT"
 
 if hasattr(scene, "eevee") and hasattr(scene.eevee, "taa_render_samples"):
-    scene.eevee.taa_render_samples = 12 if tek_kare else 16
+    scene.eevee.taa_render_samples = ornek
 
 scene.render.film_transparent = (arka_plan == "seffaf")
 scene.render.resolution_x, scene.render.resolution_y = res_w, res_h
@@ -74,6 +82,15 @@ scene.render.image_settings.file_format = "PNG"
 scene.render.image_settings.color_mode = "RGBA" if arka_plan == "seffaf" else "RGB"
 scene.render.image_settings.compression = 15
 scene.frame_end = max(2, math.ceil(duration * 24))
+if not agiz_zarf and motion == "konusma" and pose not in ("saskin", "kutluyor"):
+    # Hece ritmi (~4 hece/sn) x yavaş vurgu dalgası: ağız sürekli açılıp kapanır, hiç donmaz
+    agiz_zarf = [abs(math.sin(f * 0.52)) * (0.55 + 0.45 * math.sin(f * 0.13)) for f in range(scene.frame_end + 1)]
+
+
+def zarf(frame):
+    if not agiz_zarf:
+        return 0.0
+    return agiz_zarf[min(len(agiz_zarf) - 1, max(0, frame - 1))]
 
 
 def make_mat(name, color, roughness=0.30, metallic=0.10, emission=0.0, coat=0.0):
@@ -105,7 +122,7 @@ def add_joint(name, location, parent=None, rot=(0, 0, 0)):
     return j
 
 
-def add_mesh(name, shape, location, scale, mat, parent=None, rot=(0, 0, 0), subsurf=0):
+def add_mesh(name, shape, location, scale, mat, parent=None, rot=(0, 0, 0), subsurf=0, minor=0.11):
     if shape == "sphere":
         bpy.ops.mesh.primitive_uv_sphere_add(segments=36, ring_count=20, location=location, rotation=rot)
     elif shape == "cylinder":
@@ -113,7 +130,7 @@ def add_mesh(name, shape, location, scale, mat, parent=None, rot=(0, 0, 0), subs
     elif shape == "torus":
         bpy.ops.mesh.primitive_torus_add(
             major_segments=48, minor_segments=18,
-            major_radius=0.50, minor_radius=0.11,
+            major_radius=0.50, minor_radius=minor,
             location=location, rotation=rot,
         )
     elif shape == "cube":
@@ -217,6 +234,12 @@ if karakter_turu == "maskot_sahne" and maskot_png and os.path.isfile(maskot_png)
             kart_kok.rotation_euler = (0.025 * math.sin(t * 1.1), 0.045 * math.sin(t * 0.75), 0.03 * math.sin(t * 0.5))
         pelvis.keyframe_insert("location", frame=frame)
         kart_kok.keyframe_insert("rotation_euler", frame=frame)
+    if agiz_zarf:
+        # Tek PNG'de ağız yok: konuşma genliğiyle hafif esneme (squash & stretch)
+        for frame in range(1, scene.frame_end + 1, 2):
+            e = zarf(frame)
+            kart_kok.scale = (1.0 - 0.025 * e, 1.0, 1.0 + 0.045 * e)
+            kart_kok.keyframe_insert("scale", frame=frame)
 else:
     # ── 3B EKLEM İSKELETLİ ROBOT MASKOT (renkleri prompt ile özelleştirilebilir!) ──
     c_white = _renk_coz(cfg.get("govde_renk"), (0.97, 0.98, 0.98))
@@ -283,6 +306,15 @@ else:
     elif pose in ("selam", "kutluyor"):
         add_mesh("AgizIc", "sphere", (0, -0.78, -0.34), (0.15, 0.06, 0.10), m_eye_rim, parent=head)
         add_mesh("Dil", "sphere", (0, -0.81, -0.38), (0.09, 0.04, 0.055), m_tongue, parent=head)
+    elif agiz_zarf:
+        # Konuşan ağız: genliğe göre açılıp kapanan koyu ağız + dil (ses zarfı ile dudak senkronu)
+        m_agiz = make_mat("AgizIcMat", (0.045, 0.012, 0.025), roughness=0.65, metallic=0.0)  # mat: parlama yapmasın
+        agiz = add_joint("AgizKok", (0, -0.755, -0.35), parent=head)
+        add_mesh("AgizIc", "sphere", (0, 0, 0), (0.17, 0.06, 0.12), m_agiz, parent=agiz)
+        add_mesh("Dil", "sphere", (0, -0.03, -0.06), (0.10, 0.04, 0.05), m_tongue, parent=agiz)
+        for frame in range(1, scene.frame_end + 1):
+            agiz.scale = (0.85 + 0.25 * zarf(frame), 1.0, 0.12 + 0.88 * zarf(frame))
+            agiz.keyframe_insert("scale", frame=frame)
     else:
         for dx, dz in ((-0.09, -0.30), (-0.04, -0.33), (0.0, -0.29), (0.04, -0.33), (0.09, -0.30)):
             add_mesh("AgizNokta", "sphere", (dx, -0.80, dz), (0.036, 0.03, 0.03), m_nose, parent=head)
@@ -392,14 +424,14 @@ else:
 # ── 3B Prosedürel Sahne Dekorları (podyum, neon halka, yıldızlar, stüdyo ışıkları) ──
 if dekor == "podyum":
     m_pod = make_mat("Podyum", (0.12, 0.16, 0.24), roughness=0.22, metallic=0.45, coat=0.4)
-    m_pod_ring = make_mat("PodyumIsik", _renk_coz(cfg.get("kenar_isik_renk"), (0.15, 0.90, 0.88)), roughness=0.1, emission=4.5)
+    m_pod_ring = make_mat("PodyumIsik", _renk_coz(cfg.get("kenar_isik_renk"), (0.15, 0.90, 0.88)), roughness=0.1, emission=1.6)
     add_mesh("PodyumTaban", "cylinder", (0, 0, -0.10), (1.45, 1.45, 0.16), m_pod)
-    add_mesh("PodyumHalka", "torus", (0, 0, 0.05), (2.75, 2.75, 0.35), m_pod_ring)
+    add_mesh("PodyumHalka", "torus", (0, 0, 0.05), (2.85, 2.85, 1.0), m_pod_ring, minor=0.025)
 elif dekor == "neon_halka":
-    m_ring = make_mat("NeonHalka", _renk_coz(cfg.get("kenar_isik_renk"), (0.20, 0.92, 1.0)), roughness=0.08, emission=5.5)
-    m_ring2 = make_mat("NeonHalka2", _renk_coz(cfg.get("ana_isik_renk"), (1.0, 0.30, 0.72)), roughness=0.08, emission=3.8)
-    add_mesh("NeonHalkaAna", "torus", (0, 0.95, 1.85), (3.4, 3.4, 0.35), m_ring, rot=(math.pi / 2, 0, 0))
-    add_mesh("NeonHalkaIc", "torus", (0, 1.25, 1.85), (2.6, 2.6, 0.22), m_ring2, rot=(math.pi / 2, 0.25, 0))
+    m_ring = make_mat("NeonHalka", _renk_coz(cfg.get("kenar_isik_renk"), (0.20, 0.92, 1.0)), roughness=0.08, emission=2.2)
+    m_ring2 = make_mat("NeonHalka2", _renk_coz(cfg.get("ana_isik_renk"), (1.0, 0.30, 0.72)), roughness=0.08, emission=1.8)
+    add_mesh("NeonHalkaAna", "torus", (0, 1.2, 1.85), (3.6, 3.6, 3.6), m_ring, rot=(math.pi / 2, 0, 0), minor=0.012)
+    add_mesh("NeonHalkaIc", "torus", (0, 1.5, 1.85), (3.0, 3.0, 3.0), m_ring2, rot=(math.pi / 2, 0.25, 0), minor=0.009)
 elif dekor == "yildizlar":
     m_orb1 = make_mat("YildizAltin", (1.0, 0.86, 0.35), roughness=0.1, emission=4.2)
     m_orb2 = make_mat("YildizCyan", (0.30, 0.95, 1.0), roughness=0.1, emission=4.2)
@@ -425,6 +457,8 @@ def add_light(loc, energy, color, size=5.0):
     lamp = bpy.context.object
     lamp.data.energy, lamp.data.shape, lamp.data.size = energy * isik_siddet, "DISK", size
     lamp.data.color = color
+    if hasattr(lamp.data, "use_shadow_jitter"):
+        lamp.data.use_shadow_jitter = True  # EEVEE: yumuşak gölge örneklere yayılır, kumlanma kalkar
     lamp.rotation_euler = (Vector((0, 0, 1.8)) - lamp.location).to_track_quat("-Z", "Y").to_euler()
     return lamp
 
@@ -487,6 +521,15 @@ bpy.ops.object.camera_add()
 scene.camera = bpy.context.object
 scene.camera.data.lens = kamera_lens
 target = Vector((0, 0, 1.80))
+# Kadraj: karakter (yarı genişlik ~1.25, yarı yükseklik ~2.0) her en-boy oranında kenarlara değmeden sığsın
+_yari = 18.0 / kamera_lens  # sensör 36 mm, AUTO uyum: uzun kenar
+_yari_w = _yari if res_w >= res_h else _yari * res_w / res_h
+_yari_h = _yari if res_h >= res_w else _yari * res_h / res_w
+_k = max(6.15, max(2.0 / _yari_h, 1.25 / _yari_w) * 1.10) / 6.15
+
+
+def _cam(x, y, z):
+    return (x * _k, y * _k, target.z + (z - target.z) * _k)
 
 
 def _set_cam(frame, loc):
@@ -497,22 +540,22 @@ def _set_cam(frame, loc):
 
 
 if camera_mode in ("sabit", "isik_degisimi", "isik_yonu"):
-    _set_cam(1, (0.0, -6.15, 2.02))
-    _set_cam(scene.frame_end, (0.0, -6.15, 2.02))
+    _set_cam(1, _cam(0.0, -6.15, 2.02))
+    _set_cam(scene.frame_end, _cam(0.0, -6.15, 2.02))
 elif camera_mode == "yakinlas":
-    _set_cam(1, (0.0, -6.45, 2.06))
-    _set_cam(scene.frame_end, (0.0, -5.55, 1.94))
+    _set_cam(1, _cam(0.0, -6.45, 2.06))
+    _set_cam(scene.frame_end, _cam(0.0, -5.55, 1.94))
 elif camera_mode == "uzaklas":
-    _set_cam(1, (0.0, -5.55, 1.94))
-    _set_cam(scene.frame_end, (0.0, -6.45, 2.06))
+    _set_cam(1, _cam(0.0, -5.55, 1.94))
+    _set_cam(scene.frame_end, _cam(0.0, -6.45, 2.06))
 elif camera_mode in ("orbit", "neon_studyo"):
     mid = max(2, scene.frame_end // 2)
-    _set_cam(1, (-0.95, -6.05, 2.02))
-    _set_cam(mid, (0.0, -6.20, 2.04))
-    _set_cam(scene.frame_end, (0.95, -6.05, 2.02))
+    _set_cam(1, _cam(-0.95, -6.05, 2.02))
+    _set_cam(mid, _cam(0.0, -6.20, 2.04))
+    _set_cam(scene.frame_end, _cam(0.95, -6.05, 2.02))
 else:
-    _set_cam(1, (-0.50, -6.15, 2.02))
-    _set_cam(scene.frame_end, (0.50, -6.15, 2.02))
+    _set_cam(1, _cam(-0.50, -6.15, 2.02))
+    _set_cam(scene.frame_end, _cam(0.50, -6.15, 2.02))
 
 if tek_kare:
     scene.frame_set(max(1, scene.frame_end // 2))
@@ -520,4 +563,15 @@ if tek_kare:
     bpy.ops.render.render(write_still=True)
 else:
     scene.render.filepath = os.path.join(folder, "")
+    _t0 = time.time()
+
+    def _ilerleme(sc, *_):
+        gecen = time.time() - _t0
+        if sc.frame_current % 12 == 0 or sc.frame_current == sc.frame_end:
+            print(f"BLENDER_KARE {sc.frame_current}/{sc.frame_end} {gecen:.1f}s", flush=True)
+        if zaman_siniri and gecen > zaman_siniri:
+            print(f"BLENDER_ZAMAN_ASIMI {zaman_siniri:.0f}s", flush=True)
+            os._exit(124)
+
+    bpy.app.handlers.render_write.append(_ilerleme)
     bpy.ops.render.render(animation=True)
