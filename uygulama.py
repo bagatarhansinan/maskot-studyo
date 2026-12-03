@@ -1097,6 +1097,20 @@ def bilgi():
     }
 
 
+@app.post("/api/klasor-ac")
+def klasor_ac(g: dict = Body(...)):
+    """Çıktı klasörünü Dosya Gezgini'nde açar; yalnız cikti/ (veya izinli kök) altındaki klasörler."""
+    yol = _metin(g.get("klasor"), 400)
+    if yol and os.path.isfile(yol):
+        yol = os.path.dirname(yol)
+    if not yol or not _icinde_izinli_proje(yol) or not os.path.isdir(yol):
+        raise HTTPException(400, "Bu klasör açılamaz.")
+    if not hasattr(os, "startfile"):
+        raise HTTPException(501, "Klasör açma yalnız Windows'ta destekleniyor.")
+    os.startfile(os.path.realpath(yol))
+    return {"tamam": True}
+
+
 @app.get("/api/videolar")
 def gecmis_videolar():
     """Diske kaydedilmiş son videoları listeler."""
@@ -1392,13 +1406,22 @@ def kurgu_tasarla(g: KurguIstegi, x_kurgu_anahtari: str = Header(default="")):
     anahtar = x_kurgu_anahtari.strip()
     if len(anahtar) > 512 or (anahtar and not re.fullmatch(r"[!-~]+", anahtar)):
         raise HTTPException(400, "API anahtarı biçimi geçersiz.")
+    saglayici, llm_model, yedek_notu = g.saglayici, g.llm_model, ""
     if sag_bilgi.get("anahtar_gerekli") and not anahtar and not (anahtar_adi and kurgu.anahtar_oku(anahtar_adi)):
-        raise HTTPException(409, f"{g.saglayici} API anahtarını Ayarlar'dan gir ve tekrar dene.")
+        # Anahtar yoksa anahtarsız yola düş: önce yerel Ollama (1 sn yoklama), yoksa anında şablon
+        ollama = kurgu.ollama_modeli()
+        if ollama:
+            saglayici, llm_model = "Ollama", ollama
+            yedek_notu = f"{g.saglayici} anahtarı olmadığı için bilgisayarındaki Ollama ({ollama}) kullanıldı."
+        else:
+            saglayici, llm_model = "Sablon", None
+            yedek_notu = ("Yapay zekâ anahtarı olmadığı için hazır şablonla bir iskelet kuruldu. "
+                          "Metinleri kendi bilgilerinle düzenle ya da Ayarlar'dan ücretsiz bir anahtar ekle.")
     try:
         taslak = kurgu.kurgu_uret(
-            konu, pozlar, g.sahne_sayisi, g.saglayici,
+            konu, pozlar, g.sahne_sayisi, saglayici,
             api_anahtari=anahtar or None,
-            model=g.llm_model,
+            model=llm_model,
             base_url=g.llm_base_url,
             hedef_sure_sn=g.hedef_sure_sn,
             mod=g.mod,
@@ -1435,7 +1458,7 @@ def kurgu_tasarla(g: KurguIstegi, x_kurgu_anahtari: str = Header(default="")):
     except Exception as err:
         detay = str(err).strip().splitlines()[0][:220] if str(err).strip() else ""
         ek = f" ({detay})" if detay else ""
-        raise HTTPException(502, f"{g.saglayici} kullanılabilir bir kurgu döndürmedi{ek}. API anahtarını, model ayarını ve bağlantını kontrol et.")
+        raise HTTPException(502, f"{saglayici} kullanılabilir bir kurgu döndürmedi{ek}. API anahtarını, model ayarını ve bağlantını kontrol et.")
 
     dil_onerileri = []
     for idx, s in enumerate(temiz["sahneler"], 1):
@@ -1449,6 +1472,8 @@ def kurgu_tasarla(g: KurguIstegi, x_kurgu_anahtari: str = Header(default="")):
         "hedef_sure_sn": g.hedef_sure_sn,
         "taslak_tahmini_sn": kurgu.taslak_suresi_tahmin(temiz["sahneler"]),
         "dil_onerileri": dil_onerileri,
+        "saglayici": saglayici,
+        "yedek_notu": yedek_notu,
     }
 
 
@@ -1573,7 +1598,7 @@ def ses_tasarla(g: dict = Body(...)):
 def muzik_uret(g: dict = Body(...)):
     tarif = _metin(g.get("tarif"), 300)
     if not tarif:
-        raise HTTPException(400, "Müziği tarif et (İngilizce, ör. calm piano, warm).")
+        raise HTTPException(400, "Müziği tarif et (Türkçe ya da İngilizce, ör. sakin piyano, sıcak).")
     return is_baslat("muzik", lambda log: (lambda r: {"yol": r[0], "ornek": url(r[0])})(P.tekil_muzik(tarif, 60, 8)),
                      kilit=False)
 
@@ -1797,8 +1822,9 @@ def ayarlar_baglanti_test(g: dict = Body(...)):
                 sk = (ikinci or (anahtar if saglayici == "KLING_SECRET_KEY" else None)) or ayarlar.anahtar_oku("KLING_SECRET_KEY")
                 if not ak or not sk:
                     return {"tamam": False, "mesaj": "Hem KLING_ACCESS_KEY hem KLING_SECRET_KEY gerekli."}
-                tok = _kling_jwt(ak, sk)
-                return {"tamam": True, "mesaj": f"Kling AI anahtar çifti geçerli (JWT üretildi, {len(tok)} karakter)."}
+                _kling_jwt(ak, sk)  # yalnız biçim denetimi; ücretli uca istek atılmaz
+                return {"tamam": False, "dogrulanamadi": True,
+                        "mesaj": "Kling anahtarları kaydedilebilir biçimde, ama gerçek istek yapılmadığı için doğrulanamadı."}
             if saglayici == "VEO_API_KEY":
                 key = anahtar or ayarlar.anahtar_oku("VEO_API_KEY") or ayarlar.anahtar_oku("GEMINI_API_KEY")
                 return kurgu.baglanti_test_et("Gemini", api_anahtari=key)

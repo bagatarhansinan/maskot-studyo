@@ -804,7 +804,7 @@ def _toplu_on_hazirlik(sahneler, zamanlar, varlik, konu, calis, mod, varsayilan_
             _durum_yaz("asama_sonuc", asama=f"gorsel_{i+1}", durum="tamamlandi", sahne=i + 1, motor="flux")
     if wan_istemler:
         _durum_yaz("asama", asama=f"klip_{wan_ilk + 1}", sahne=wan_ilk + 1, toplam=len(sahneler), motor="wan",
-                   aciklama="Wan hareket istemleri kodlanıyor (önbellekte olanlar atlanır, ilk seferde ~1-2 dk)")
+                   aciklama="Hareket tarifleri hazırlanıyor (ilk seferde ~1-2 dk)")
         is_dosya = os.path.join(varlik, "wan_istemler.json")
         with open(is_dosya, "w", encoding="utf-8") as f:
             json.dump(wan_istemler, f, ensure_ascii=False)
@@ -820,7 +820,7 @@ def _toplu_on_hazirlik(sahneler, zamanlar, varlik, konu, calis, mod, varsayilan_
             if os.path.isfile(is_["cikti_yolu"]):
                 os.remove(is_["cikti_yolu"])  # eski çalışmadan kalan ham klip "hazır" sayılmasın
         _durum_yaz("asama", asama=f"klip_{wan_adaylar[0][0] + 1}", sahne=wan_adaylar[0][0] + 1, toplam=len(sahneler), motor="wan",
-                   aciklama=f"{len(wan_adaylar)} sahne Wan 2.2 ile hareketlendiriliyor (tek yükleme)")
+                   aciklama=f"{len(wan_adaylar)} sahne hareketlendiriliyor (Wan 2.2)")
         print(f"Wan: {len(wan_adaylar)} sahne tek model yüklemesiyle üretiliyor…", flush=True)
         is_dosya = os.path.join(varlik, "wan_isler.json")
         with open(is_dosya, "w", encoding="utf-8") as f:
@@ -1144,12 +1144,13 @@ def sahne_kliplerini_hazirla(
 
 def _hf(klasor, *argumanlar):
     """HyperFrames komutu; önce yerel motorlar/hyperframes ikilisini kullanır, yoksa npx'e düşer."""
+    from uretim.ayarlar import guvenli_ortam
     hf_bin = hyperframes_yolu()
     node_dir = os.path.dirname(NPX) if NPX else ""
     yol_env = (node_dir + os.pathsep if node_dir else "") + os.environ.get("PATH", "")
     if hf_bin:
-        return calistir([hf_bin, *argumanlar], cwd=klasor, env=dict(os.environ, PATH=yol_env))
-    return calistir([NPX, "--yes", HF_SURUM, *argumanlar], cwd=klasor, env=dict(os.environ, PATH=yol_env))
+        return calistir([hf_bin, *argumanlar], cwd=klasor, env=guvenli_ortam(PATH=yol_env))
+    return calistir([NPX, "--yes", HF_SURUM, *argumanlar], cwd=klasor, env=guvenli_ortam(PATH=yol_env))
 
 
 def onizleme(senaryo, klasor, sahne_sn=3.0):

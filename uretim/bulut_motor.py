@@ -16,9 +16,9 @@ from uretim.ayarlar import anahtar_oku
 
 BULUT_MOTORLAR = {
     "fal_seedance2": {
-        "ad": "Seedance 2.0 (fal.ai)",
-        "kisa": "Bulut sinematik video — Seedance 2.0 (fal.ai)",
-        "aciklama": "ByteDance Seedance 2.0 modelini fal.ai üzerinden çalıştırır. Yerel GPU kullanmaz, 1080p sinematik klip üretir.",
+        "ad": "Seedance 1.5 Pro (fal.ai)",
+        "kisa": "Bulut sinematik video — Seedance 1.5 Pro (fal.ai)",
+        "aciklama": "ByteDance Seedance 1.5 Pro modelini fal.ai üzerinden çalıştırır. Yerel GPU kullanmaz, 1080p sinematik klip üretir.",
         "gereksinimler": "Bulut API: FAL_KEY gerekli · Yerel VRAM gerekmez",
         "gorsel_gerekli": False,
         "bulut": True,
@@ -29,9 +29,9 @@ BULUT_MOTORLAR = {
         "maliyet_sn_usd": 0.12,
     },
     "fal_seedance25": {
-        "ad": "Seedance 2.5 Pro (fal.ai)",
-        "kisa": "Bulut amiral gemisi — Seedance 2.5 Pro (fal.ai)",
-        "aciklama": "Seedance 2.5 Pro (veya tanımlı FAL_SEEDANCE25_MODEL) ile en üst düzey sinematik fizik ve kamera kontrolü.",
+        "ad": "Seedance 2 (fal.ai)",
+        "kisa": "Bulut amiral gemisi — Seedance 2 (fal.ai)",
+        "aciklama": "Seedance 2 (veya tanımlı FAL_SEEDANCE25_MODEL) ile en üst düzey sinematik fizik ve kamera kontrolü.",
         "gereksinimler": "Bulut API: FAL_KEY gerekli · Yerel VRAM gerekmez",
         "gorsel_gerekli": False,
         "bulut": True,

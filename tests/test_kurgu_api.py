@@ -13,9 +13,13 @@ class TestKurguAPI(unittest.TestCase):
         self.payload = {"konu": "Arılar", "maskot": self.maskot["klasor"],
                         "saglayici": "Gemini", "sahne_sayisi": 4}
 
+    @patch("uygulama.kurgu.ollama_modeli", return_value=None)
     @patch("uygulama.kurgu.anahtar_oku", return_value=None, create=True)
-    def test_eksik_anahtar(self, _anahtar):
-        self.assertEqual(self.client.post("/api/kurgu", json=self.payload).status_code, 409)
+    def test_eksik_anahtar(self, _anahtar, _ollama):
+        # Faz 0: anahtar yoksa 409 yerine anahtarsız şablona düşülür
+        r = self.client.post("/api/kurgu", json=self.payload)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["saglayici"], "Sablon")
 
     def test_bilinmeyen_saglayici(self):
         response = self.client.post("/api/kurgu", json=dict(self.payload, saglayici="Bilinmiyor"))

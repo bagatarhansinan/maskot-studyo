@@ -20,9 +20,36 @@ ACE = os.path.join(KOK, "music_gen", "ACE-Step-1.5")
 SONUC_ONEKI = "SONUC_JSON:"
 
 
+# Türkçe müzik tarifini ACE-Step'in iyi anladığı İngilizce etiketlere çevirir (anahtarsız, internetsiz)
+_TR_MUZIK = {
+    "sakin": "calm", "huzurlu": "peaceful", "rahat": "relaxed", "hareketli": "upbeat", "enerjik": "energetic",
+    "neşeli": "cheerful", "mutlu": "happy", "hüzünlü": "melancholic", "duygusal": "emotional", "gizemli": "mysterious",
+    "merak": "curious", "uyandıran": "", "epik": "epic", "dramatik": "dramatic", "gerilimli": "suspenseful",
+    "romantik": "romantic", "sıcak": "warm", "yumuşak": "soft", "hafif": "light", "hızlı": "fast", "yavaş": "slow",
+    "karanlık": "dark", "parlak": "bright", "eğlenceli": "playful", "sinematik": "cinematic", "modern": "modern",
+    "akustik": "acoustic", "elektronik": "electronic", "gitar": "guitar", "piyano": "piano", "keman": "violin",
+    "davul": "drums", "bateri": "drums", "bas": "bass", "flüt": "flute", "ney": "ney flute", "bağlama": "baglama saz",
+    "orkestra": "orchestral", "orkestral": "orchestral", "yaylılar": "strings", "sentezleyici": "synthesizer",
+    "caz": "jazz", "pop": "pop", "rock": "rock", "klasik": "classical", "lofi": "lo-fi", "hiphop": "hip hop",
+    "türk": "turkish", "anadolu": "anatolian", "fon": "background", "müziği": "music", "müzik": "music",
+    "sözsüz": "no vocals", "vokalsiz": "no vocals", "ritim": "rhythm", "ritimli": "rhythmic", "ve": ",", "ile": ",",
+}
+
+
+def tarif_ingilizce(tarif):
+    """Türkçe harf veya bilinen Türkçe sözcük varsa sözlükle çevirir; İngilizce tarife dokunmaz."""
+    kelimeler = tarif.replace(",", " , ").split()
+    if not any(k.lower() in _TR_MUZIK and _TR_MUZIK[k.lower()] != k.lower() for k in kelimeler)             and not any(c in tarif for c in "çğıöşüÇĞİÖŞÜ"):
+        return tarif
+    cevrilen = [_TR_MUZIK.get(k.lower(), k) for k in kelimeler]
+    metin = " ".join(c for c in cevrilen if c).replace(" ,", ",")
+    parcalar = [p.strip() for p in metin.split(",") if p.strip()]
+    return ", ".join(dict.fromkeys(parcalar)) or tarif
+
+
 def muzik_uret(tarif, sure, cikti_yolu, adim=8, tohum=-1):
     """ACE-Step 1.5 turbo ile sözsüz fon müziği üretip WAV olarak kaydeder."""
-    tarif = (tarif or "").strip()
+    tarif = tarif_ingilizce((tarif or "").strip())
     if not tarif:
         raise ValueError("Müzik tarifi boş.")
     hedef_sure = max(10.0, min(600.0, float(sure)))  # ACE-Step en az 10 sn destekler

@@ -192,10 +192,8 @@ def _surec_oldur(proc):
 
 def alt_surec_calistir(cmd, log_cb=None, iptal=None, cwd=KOK):
     """Alt süreci canlı log akışı ve iptal desteğiyle çalıştırır."""
-    env = os.environ.copy()
-    env["PYTHONUNBUFFERED"] = "1"
-    env["PYTHONIOENCODING"] = "utf-8"
-    env["PYTHONUTF8"] = "1"
+    from uretim.ayarlar import guvenli_ortam
+    env = guvenli_ortam(birak=("HF_TOKEN",), PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
 
     proc = subprocess.Popen(
         cmd,

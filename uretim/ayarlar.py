@@ -33,6 +33,16 @@ GIZLI_ANAHTARLAR = (
     "HF_TOKEN",
 )
 
+
+
+def guvenli_ortam(birak=(), **ek):
+    """Alt süreç ortamı: gizli anahtarlar çıkarılır (çocuk süreç gerekirse .env'den kendisi okur)."""
+    # shortcut: yalnız ortam değişkeninde (.env'de değil) tutulan bulut anahtarı çocuk süreçte görünmez; gerekirse birak'a ekle
+    env = {k: v for k, v in os.environ.items() if k not in GIZLI_ANAHTARLAR or k in birak}
+    env.update(ek)
+    return env
+
+
 # Gizli olmayan uç nokta / model ayarları (.env içinde tutulur, maskesiz okunabilir)
 ACIK_ENV_ANAHTARLARI = (
     "OLLAMA_BASE_URL",

@@ -711,11 +711,11 @@ _HAREKET_PROFIL = {
         "Karede olmayan el, insan veya yeni nesne ekleme; insan yoksa hareketi nesne/ışık/akışkan üzerinden kur."
     ),
     "fal_seedance2": (
-        "Hareket motoru: Seedance 2.0 (bulut, 1080p sinematik). "
+        "Hareket motoru: Seedance 1.5 Pro (bulut, 1080p sinematik). "
         "Yüksek fizik doğruluğu, çok katmanlı kamera takibi, doğal ışık geçişi ve zengin hareket koreografisi yaz."
     ),
     "fal_seedance25": (
-        "Hareket motoru: Seedance 2.5 Pro (bulut, sinematik). "
+        "Hareket motoru: Seedance 2 (bulut, sinematik). "
         "Profesyonel film yönetmeni diliyle sahne aksiyonu, lens hareketi, fiziksel etkileşim ve atmosfer tarif et."
     ),
     "byteplus_seedance": (
@@ -776,6 +776,39 @@ def _gorsel_talimati(motor, ilk_kare_motor="flux"):
         "Ardışık sahnelerde aynı kamera hareketini tekrarlama; her sahneye metindeki fikri anlatan farklı bir görsel olay kur. "
         "Sahneler arası tutarlılık: tüm ilk_kare tariflerinin sonunda aynı kısa stil ifadesini (renk paleti + ışık + lens/film dokusu) birebir tekrarla."
     )
+
+
+def ollama_modeli(zaman_asimi=1.0):
+    """Ollama çalışıyorsa kullanılacak model adını, çalışmıyorsa None döndürür (en çok ~1 sn)."""
+    try:
+        kok = _saglayici_url("Ollama").removesuffix("/v1")
+        with urllib.request.urlopen(kok + "/api/tags", timeout=zaman_asimi) as yanit:
+            modeller = [m.get("name", "") for m in json.load(yanit).get("models", [])]
+    except (OSError, ValueError, AttributeError):
+        return None
+    varsayilan = LLM_SAGLAYICILAR["Ollama"]["varsayilan_model"]
+    return varsayilan if varsayilan in modeller else next((m for m in modeller if m), None)
+
+
+def sablon_kurgu(konu, pozlar, hedef_sure_sn=None, sinematik=False):
+    """Anahtarsız, anında kurgu iskeleti: kanca + bilgi sahneleri + kapanış. Metinler kullanıcıya düzenlensin diye sade."""
+    konu = " ".join((konu or "").split()).rstrip("?.!")
+    if not konu:
+        raise ValueError("Konu boş.")
+    poz = lambda *adlar: next((p for p in adlar if p in pozlar), None)
+    bilgi_sayisi = max(1, min(8, round((hedef_sure_sn or 45) / 7) - 2))
+    sahneler = [{"metin": f"{konu}? Çoğu kişinin bilmediği bir yanı var. Hazırsan başlayalım!",
+                 "poz": poz("saskin", "selam", "anlatiyor"), "kart_turu": "baslik", "kart_icerigi": konu}]
+    for i in range(1, bilgi_sayisi + 1):
+        sahneler.append({"metin": f"{i}. bilgi: {konu} hakkında ilginç bir gerçeği buraya yaz.",
+                         "poz": poz("anlatiyor", "dusunuyor"), "kart_turu": "vurgu",
+                         "kart_icerigi": f"{i}. bilgi | {konu}"})
+    sahneler.append({"metin": "Sen bunu biliyor muydun? Yorumlara yaz, devamı için takipte kal!",
+                     "poz": poz("selam", "anlatiyor"), "kart_turu": "baslik", "kart_icerigi": "Takipte kal!"})
+    if sinematik:
+        for s in sahneler:
+            s.update(ilk_kare=f"{konu}, sinematik fotoğraf, yumuşak doğal ışık", hareket="kamera yavaşça yaklaşıyor")
+    return {"baslik": konu[:80], "muzik_tarifi": "sakin, merak uyandıran akustik fon müziği", "sahneler": sahneler}
 
 
 def kurgu_uret(
@@ -842,6 +875,8 @@ def kurgu_uret(
                 "JSON içinde sadece bu tek yenilenmiş sahneyi döndür."
             )
 
+    if saglayici == "Sablon":
+        return _anlatim_noktala(duzelt(sablon_kurgu(konu, pozlar, hedef_sure_sn, sinematik), list(pozlar)))
     if saglayici not in LLM_SAGLAYICILAR:
         raise ValueError(f"Desteklenmeyen yapay zekâ sağlayıcısı: {saglayici}")
     tur = LLM_SAGLAYICILAR[saglayici]["tur"]

@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Maskot Stüdyo</title>
+<script>
+// Koyu tema boyamadan önce uygulanır (beyaz parlama olmasın); kayıt yoksa sistem temasına bakılır
+try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.documentElement.dataset.arayuzTema = t; } catch (e) { /* yok say */ }
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@700;800;900&display=swap">
 <link rel="stylesheet" href="/arayuz/app.css?v=0.4.0">
@@ -268,7 +273,7 @@
       <p class="not">Yeni eklenen sahneler bu motorla başlar. Kurgu adımında tek bir sahneye özel motor ya da MP4 seçtiğinde o tercih korunur.</p>
       <p class="not" id="donanim-ozet"></p>
       <div class="motor-izgara" id="motor-durum-liste"></div>
-      <label class="alan onay-kutu" id="wan-turbo-alan" hidden><span class="etiket">Wan hızı <button class="soru" data-yardim="wan-turbo" aria-label="Yardım: Turbo">?</button></span>
+      <label class="alan onay-kutu" id="wan-turbo-alan" hidden><span class="etiket">Video hızı (Turbo) <button class="soru" data-yardim="wan-turbo" aria-label="Yardım: Turbo">?</button></span>
         <span class="onay"><input type="checkbox" id="wan-turbo"><span id="wan-turbo-yazi">Turbo</span></span></label>
     </div>
 
@@ -361,13 +366,13 @@
           <button type="button" class="dugme detay" id="kurgu-gorsel-yenile">Yalnız görsel tariflerini yenile</button>
           <button type="button" class="dugme" id="turkce-denetle">Türkçe yazım kontrolü</button>
         </div>
-        <p class="not" id="kurgu-ai-bilgi">Seçili yapay zekâ, sahne sayısını ve seçtiğin video motoruna özel profesyonel görsel/hareket tariflerini otomatik yazar. İleri seçenekler için üstten <b>Detaylı</b> modunu aç.</p>
+        <p class="not" id="kurgu-ai-bilgi">Konunu yazıp <b>Kurguyu hazırla</b>ya bas; sahneler doğrudan aşağıya gelir, istersen <b>Geri al</b>. Anahtar yoksa bilgisayarındaki Ollama ya da hazır şablon kullanılır <button class="soru" data-yardim="anahtar-al" aria-label="Yardım: ücretsiz yapay zekâ anahtarı">?</button></p>
         <div class="satir">
           <p class="not" id="kurgu-ai-durum" role="status"></p>
-          <button type="button" class="dugme ana" id="kurgu-ai-uygula" hidden>Taslağı editöre aktar</button>
+          <button type="button" class="dugme" id="kurgu-geri-al" hidden>Geri al</button>
         </div>
         <details class="kutu acilir" id="kurgu-taslak-icerik" hidden open>
-          <summary>Aktarmadan önce taslağı incele (metin, kart, poz, görsel ve hareket)</summary>
+          <summary>Hazırlanan taslağın özeti (metin, kart, poz, görsel ve hareket)</summary>
           <ol id="kurgu-taslak-sahneler" class="taslak-liste"></ol>
         </details>
         <div class="kutu" id="turkce-oneri-kutu" hidden>
@@ -408,8 +413,8 @@
           <div class="telefon"><iframe id="kare" title="Seçili sahnenin önizlemesi" sandbox="allow-same-origin" tabindex="-1"></iframe></div>
           <p class="not ortali" id="kare-durum" role="status">Yerleşim önizlemesi. Ses ve altyazı zamanlaması üretimde eklenir.</p>
         </div>
-        <button class="dugme cizgili tam" id="tum-onizle">Bütün sahneleri tek resimde gör (~1 dk)
-          <span class="soru-ic" data-yardim="taslak" role="button" tabindex="0" aria-label="Yardım: taslak">?</span></button>
+        <div class="satir"><button class="dugme cizgili" id="tum-onizle" style="flex:1">Bütün sahneleri tek resimde gör (~1 dk)</button>
+          <button class="soru" data-yardim="taslak" aria-label="Yardım: taslak">?</button></div>
         <div id="taslak-alan" class="taslak-alan" hidden></div>
       </aside>
     </div>
@@ -459,7 +464,7 @@
       <details class="acilir ic">
         <summary>Kendi müziğini tarif et <button class="soru" data-yardim="muzik-kendi" aria-label="Yardım: kendi müziğin">?</button></summary>
         <div class="satir">
-          <input type="text" id="muzik-tarif" maxlength="300" placeholder="İngilizce tarif, ör. calm acoustic guitar, warm, no vocals">
+          <input type="text" id="muzik-tarif" maxlength="300" placeholder="Türkçe ya da İngilizce, ör. sakin akustik gitar, sıcak, sözsüz">
           <button class="dugme" id="muzik-uret">Üret ve dinle (60 sn)</button>
           <label class="dugme cizgili">Dosya yükle<input type="file" id="muzik-dosya" accept="audio/*" hidden></label>
         </div>
@@ -513,7 +518,7 @@
         <label class="alan"><span class="etiket">Marka / Kanal filigranı</span>
           <input type="text" id="marka-yazi" maxlength="48" placeholder="Ör. @maskotstudyo (isteğe bağlı)"></label>
         <label class="alan onay-kutu"><span class="etiket">Telaffuz kontrolü <button class="soru" data-yardim="telaffuz" aria-label="Yardım: telaffuz">?</button></span>
-          <span class="onay"><input type="checkbox" id="telaffuz" checked><span>Whisper ile denetle</span></span></label>
+          <span class="onay"><input type="checkbox" id="telaffuz" checked><span>Okunuşu kontrol et</span></span></label>
         <label class="alan detay"><span class="etiket">Kare hızı (FPS)</span>
           <select id="video-fps"><option value="30" selected>30 fps (akıcı)</option><option value="24">24 fps (sinematik)</option></select></label>
         <label class="alan onay-kutu detay"><span class="etiket">Otomatik ses ducking</span>
@@ -556,6 +561,7 @@
       <h1>Videoyu üret <button class="soru" data-yardim="uret" aria-label="Yardım: üretim">?</button></h1>
       <p class="alt">Aşağıdaki plan sunucunun gerçekten çalıştıracağı adımları gösterir. Hata olursa tamamlanan sahneler korunur.</p>
     </div>
+    <div class="uyari" id="konu-uyari" role="status" hidden></div>
     <div class="uret-duzen">
       <div class="kutu ozet" id="ozet"></div>
       <div class="kutu">
@@ -577,8 +583,8 @@
             </div>
           </div>
           <div class="hiz-secici" id="hiz-secici" role="group" aria-label="Hız ve kalite modu" style="margin-bottom:12px">
-            <button type="button" class="dugme" data-hiz="hizli" aria-pressed="false"><strong>⚡ Hızlı üretim</strong><small>Daha kısa sürede sonuç (Wan 480p · 12 adım, ses 20 adım)</small></button>
-            <button type="button" class="dugme" data-hiz="dengeli" aria-pressed="true"><strong>✨ Dengeli kalite</strong><small>Yüksek netlik (Wan 720p · 16 adım, ses 24 adım)</small></button>
+            <button type="button" class="dugme" data-hiz="hizli" aria-pressed="false"><strong>⚡ Daha hızlı</strong><small>Kısa sürede sonuç<span class="detay"> (video 480p · 12 adım, ses 20 adım)</span></small></button>
+            <button type="button" class="dugme" data-hiz="dengeli" aria-pressed="true"><strong>✨ Daha net</strong><small>Daha yüksek netlik, biraz daha uzun sürer<span class="detay"> (video 720p · 16 adım, ses 24 adım)</span></small></button>
           </div>
           <button class="dugme ana buyuk tam" id="uret">🎬 Videoyu üret</button>
           <p class="not ortali" id="uret-uyari"></p>
@@ -603,6 +609,7 @@
           <div class="satir">
             <a class="dugme ana" id="indir" download>MP4 indir</a>
             <a class="dugme" id="altyazi-indir" download="altyazi.srt" hidden>Altyazıyı indir</a>
+            <button class="dugme" id="klasor-ac">📂 Klasörü aç</button>
             <button class="dugme" id="yeni-video">Kurguya dön</button>
           </div>
           <div class="yt-paket" id="yt-paket" hidden>
@@ -613,13 +620,13 @@
             <label class="alan">
               <span class="etiket">Önerilen başlık</span>
               <div class="satir">
-                <input type="text" id="yt-baslik" readonly>
+                <input type="text" id="yt-baslik" maxlength="100">
                 <button type="button" class="dugme" id="yt-baslik-kopyala">Başlığı kopyala</button>
               </div>
             </label>
             <label class="alan">
               <span class="etiket">Açıklama, bölümler ve etiketler</span>
-              <textarea id="yt-aciklama" rows="5" readonly></textarea>
+              <textarea id="yt-aciklama" rows="5"></textarea>
             </label>
             <div class="satir">
               <button type="button" class="dugme" id="yt-aciklama-kopyala">Açıklamayı kopyala</button>
@@ -631,10 +638,7 @@
     </div>
     <details class="kutu acilir" id="video-gecmisi">
       <summary>Önceki videolar</summary>
-      <div class="satir" style="margin-bottom:10px">
-        <span class="not">Tamamlanan videoların burada listelenir.</span>
-        <button type="button" class="dugme tehlike kucuk" id="video-gecmisi-temizle" style="margin-left:auto">Tüm geçmişi temizle</button>
-      </div>
+      <p class="not">Tamamlanan videoların burada listelenir.</p>
       <div class="satir" id="video-gecmisi-liste"></div>
     </details>
     <details class="kutu acilir detay" id="senaryo-json-detay">
@@ -653,8 +657,8 @@
 <audio id="calar" preload="none"></audio>
 <div class="bildirim" id="bildirim" role="status" aria-live="polite" hidden></div>
 
-<div class="rehber" id="rehber" hidden>
-  <div class="rehber-kart" role="dialog" aria-modal="true" aria-labelledby="rehber-baslik">
+<dialog class="rehber" id="rehber" aria-labelledby="rehber-baslik">
+  <div class="rehber-kart">
     <div class="rehber-resim" id="rehber-resim"></div>
     <h2 id="rehber-baslik"></h2>
     <p id="rehber-metin"></p>
@@ -664,7 +668,7 @@
       <button class="dugme ana" id="rehber-ileri">İleri</button>
     </div>
   </div>
-</div>
+</dialog>
 
 <!-- MODALLAR: Ayarlar, Proje Kütüphanesi, Motorlar & Depolama, Görsel Büyütme -->
 <dialog class="studyo-modal modal-genis" id="modal-ayarlar" aria-labelledby="modal-ayarlar-baslik">
@@ -692,7 +696,7 @@
       </div>
     </section>
     <section class="ayar-bolum">
-      <h3>3 · Bulut Video API Anahtarları (Seedance 2.0/2.5, Kling, Veo 3.1, Hailuo)</h3>
+      <h3>3 · Bulut Video API Anahtarları (Seedance 1.5/2, Kling, Veo 3.1, Hailuo)</h3>
       <div class="ayar-liste" id="ayar-bulut-alanlar"></div>
     </section>
   </div>
@@ -721,6 +725,9 @@
   <div class="modal-govde">
     <p class="not">Daha önce başlattığın veya tamamladığın projeleri tek tıkla editöre geri açabilir ya da silebilirsin.</p>
     <div id="projeler-liste" class="modal-liste"></div>
+  </div>
+  <div class="modal-alt">
+    <button type="button" class="dugme tehlike kucuk" id="video-gecmisi-temizle">Tüm geçmişi kalıcı olarak sil</button>
   </div>
 </dialog>
 
