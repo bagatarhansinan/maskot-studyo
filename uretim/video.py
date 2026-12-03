@@ -23,7 +23,7 @@ from pathlib import Path
 KOK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(KOK))
 
-from uretim.donanim import prompt_onbellek_yolu  # noqa: E402
+from uretim.donanim import donanim_tespit, prompt_onbellek_yolu, wan_bellek_modu  # noqa: E402
 from uretim.ortak import sonuc_yaz  # noqa: E402
 
 MODEL = "Wan-AI/Wan2.2-TI2V-5B-Diffusers"
@@ -125,7 +125,7 @@ def istemleri_hazirla(istemler):
     return True
 
 
-def pipe_yukle(offload="group", turbo=False):
+def pipe_yukle(offload="auto", turbo=False):
     """Wan transformer + VAE'yi fp8 depolama ve offload ile yükler (metin kodlayıcı yüklenmez).
     turbo=True: dönüştürücü FastWan'dan, zamanlayıcı DMD; diğer her şey Wan'dan."""
     import torch
@@ -145,23 +145,31 @@ def pipe_yukle(offload="group", turbo=False):
     if turbo:
         pipe.scheduler = DmdZamanlayici()
 
-    pipe.transformer.enable_layerwise_casting(storage_dtype=torch.float8_e4m3fn, compute_dtype=torch.bfloat16)
-    vram_gb = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3 if torch.cuda.is_available() else 0
-    if offload == "model" and vram_gb < 11.5:
-        # 8 GB'ta model bazlı offload paylaşımlı belleğe taşıyor: hata vermeden ~10 kat yavaşlıyor (ölçüldü)
-        print(f"Wan: {vram_gb:.0f} GB VRAM için model bazlı offload yerine blok bazlı kullanılıyor.", flush=True)
-        offload = "group"
+    profil = donanim_tespit(tazele=True)
+    secilen = wan_bellek_modu(profil["vram_gb"], offload)
+    if secilen != "group":
+        bos_bayt, _ = torch.cuda.mem_get_info()
+        if bos_bayt < 11 * 1024 ** 3:
+            secilen = "group"
+        elif secilen == "gpu" and bos_bayt < 20 * 1024 ** 3:
+            secilen = "model"
+    print(f"Wan bellek modu: {secilen} · {profil['vram_gb']} GB VRAM / {profil['ram_gb']} GB RAM", flush=True)
+    if secilen != "gpu":
+        pipe.transformer.enable_layerwise_casting(storage_dtype=torch.float8_e4m3fn, compute_dtype=torch.bfloat16)
+    offload = secilen
     if offload == "group":
         pipe.enable_group_offload(
             onload_device=torch.device("cuda"),
             offload_device=torch.device("cpu"),
             offload_type="block_level",
             num_blocks_per_group=1,
-            use_stream=True,
+            use_stream=profil["wan"]["use_stream"],
             low_cpu_mem_usage=True,
         )
-    else:
+    elif offload == "model":
         pipe.enable_model_cpu_offload()
+    else:
+        pipe.to("cuda")
     # Döşemeli VAE zorunlu: kapalıyken koşul karesinin kodlanması 8 GB'ı aşıp paylaşımlı belleğe taşıyor (ölçüldü)
     pipe.vae.enable_tiling(tile_sample_min_height=512, tile_sample_min_width=512,
                            tile_sample_stride_height=448, tile_sample_stride_width=448)
@@ -170,7 +178,7 @@ def pipe_yukle(offload="group", turbo=False):
 
 
 def video_uret(resim_yolu, istem, cikti_yolu, kare=49, adim=20, rehber=5.0, fps=24,
-               tohum=None, offload="group", genislik=None, yukseklik=None, pipe=None, etiket="", turbo=False):
+               tohum=None, offload="auto", genislik=None, yukseklik=None, pipe=None, etiket="", turbo=False):
     """Görselden Wan 2.2 TI2V-5B video klibi üretip MP4 olarak kaydeder.
     turbo=True: FastWan (3 adım, rehbersiz); ağırlık yoksa normal Wan'a düşer."""
     if not os.path.isfile(resim_yolu):
@@ -273,7 +281,7 @@ def toplu_uret(isler):
     """Birden çok sahneyi tek model yüklemesiyle üretir; her iş video_uret argümanlarını taşır."""
     istemleri_hazirla([i["istem"] for i in isler])
     turbo = bool(isler[0].get("turbo")) and turbo_var()
-    pipe = pipe_yukle(isler[0].get("offload", "group"), turbo)
+    pipe = pipe_yukle(isler[0].get("offload", "auto"), turbo)
     return [video_uret(pipe=pipe, etiket=f"{n}/{len(isler)}. sahne · ", **i) for n, i in enumerate(isler, 1)]
 
 
@@ -288,7 +296,7 @@ def _argumanlari_oku(argv=None):
         kare = int(argv[3]) if len(argv) > 3 else 49
         return argparse.Namespace(
             kodla=False, resim=resim, istem=istem, cikti=cikti, kare=kare,
-            adim=20, rehber=5.0, fps=24, tohum=-1, offload="group",
+            adim=20, rehber=5.0, fps=24, tohum=-1, offload="auto",
             genislik=None, yukseklik=None, turbo=False,
         )
     p = argparse.ArgumentParser(description="Wan 2.2 TI2V-5B görselden video üretici")
@@ -300,7 +308,7 @@ def _argumanlari_oku(argv=None):
     p.add_argument("--rehber", type=float, default=5.0)
     p.add_argument("--fps", type=int, default=24)
     p.add_argument("--tohum", type=int, default=-1)
-    p.add_argument("--offload", choices=("group", "model"), default="group")
+    p.add_argument("--offload", choices=("auto", "group", "model"), default="auto")
     p.add_argument("--genislik", type=int, default=None)
     p.add_argument("--yukseklik", type=int, default=None)
     p.add_argument("--turbo", action="store_true", help="FastWan 3 adım (yoksa normal Wan)")

@@ -261,7 +261,9 @@ class TestStudyoV4(unittest.TestCase):
             "gorunum": {"tema": "krem", "en_boy": "16:9", "altyazi_stil": "hormozi"},
         })
         self.assertEqual(r_kare.status_code, 200)
-        self.assertIn(".altyazi:not(#a1){display:none!important;}", r_kare.text)
+        self.assertIn(".altyazi:not(#a0){display:none!important;}", r_kare.text)
+        self.assertIn('id="a0" class="clip altyazi"', r_kare.text)
+        self.assertIn("/api/maskot-katmani/", r_kare.text)
         self.assertIn("oran-16x9", r_kare.text)
 
         # 4) FramePack depolama kataloğu yerel motorlar/FramePack/hf_download/hub yolunu içermeli

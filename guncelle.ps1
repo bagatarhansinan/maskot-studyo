@@ -35,7 +35,7 @@ $Zaman = Get-Date -Format "yyyyMMdd_HHmmss"
 $YedekKlasor = Join-Path $Kok ".guncelleme\yedek-$Zaman"
 New-Item -ItemType Directory -Force -Path $YedekKlasor | Out-Null
 
-$KodOgeleri = @("uygulama.py", "VERSION", "MaskotStudioLauncher.cs", "Guncelle.bat", "guncelle.ps1", "kurulum.ps1", "Kurulum.bat", "requirements.txt", "README.md", "arayuz", "uretim", "tests")
+$KodOgeleri = @("uygulama.py", "VERSION", "MaskotStudioLauncher.cs", "Guncelle.bat", "guncelle.ps1", "kurulum.ps1", "Kurulum.bat", "Baslat.bat", "requirements.txt", "README.md", "arayuz", "uretim", "tests")
 foreach ($oge in $KodOgeleri) {
     $kaynak = Join-Path $Kok $oge
     if (Test-Path $kaynak) {

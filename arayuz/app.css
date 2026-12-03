@@ -620,3 +620,48 @@ label.dugme:focus-within { outline: 2px solid var(--ana); outline-offset: 2px; }
 .toplu-liste li small { color: var(--soluk); }
 .mk-liste img { max-height: 32px; max-width: 80px; object-fit: contain; }
 .mk-renk { display: inline-block; width: 18px; height: 18px; border-radius: 4px; border: 1px solid var(--cizgi); }
+
+/* Quick creation keeps its essentials together; advanced settings are always reachable. */
+.gorunum-dugme { border: 1px solid #64748b; border-radius: 9px; padding: 8px 12px; min-height: 38px; background: transparent; color: #f8fafc; cursor: pointer; font: inherit; font-size: .86rem; }
+.gorunum-dugme[aria-pressed="true"] { background: #e0e7ff; color: #1e1b4b; border-color: #e0e7ff; }
+.gorunum-dugme:focus-visible { outline: 2px solid #c7d2fe; outline-offset: 3px; }
+.hizli-tercihler { display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 14px; }
+.sure-girdisi { display:flex; align-items:center; gap:8px; }
+.sure-girdisi input { width: 100%; min-width: 0; }
+.hizli-tercihler select { width: 100%; }
+@media (max-width: 520px) {
+  .hizli-tercihler { grid-template-columns: 1fr; gap: 8px; }
+  .hizli-eylem > button { flex: 1 1 100%; min-height: 44px; }
+}
+
+.studyo-kartlari { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:0 0 22px; }
+.studyo-kart { display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-end; gap:6px; position:relative; min-height:126px; padding:18px; border:1px solid #475569; border-radius:16px; color:#f8fafc; background:linear-gradient(150deg,#1a3042,#172032); text-align:left; text-decoration:none; font:inherit; cursor:pointer; }
+.studyo-kart:nth-child(2) { background:linear-gradient(150deg,#503262,#242038); }
+.studyo-kart:nth-child(3) { background:linear-gradient(150deg,#304377,#21213a); }
+.studyo-kart:nth-child(4) { background:linear-gradient(150deg,#234e4c,#183334); }
+.studyo-kart:hover { border-color:#a5b4fc; }
+.studyo-kart:focus-visible { outline:3px solid #818cf8; outline-offset:3px; }
+.studyo-kart strong { font-size:1.13rem; }
+.studyo-kart small { color:#e2e8f0; }
+#video-projesi { scroll-margin-top:150px; }
+.atolye-gezinti { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px; }
+.atolye-gezinti nav { display:flex; flex-wrap:wrap; gap:8px; }
+.ses-atolye-izgara { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.ses-atolye-izgara form { display:grid; gap:10px; align-content:start; min-width:0; }
+.ses-atolye-izgara audio { display:block; width:100%; margin-bottom:8px; }
+@media(max-width:760px) { .studyo-kartlari { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:540px) { .ses-atolye-izgara { grid-template-columns:1fr; } .studyo-kart {padding:13px;min-height:100px;} }
+
+.cikti-izgara { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:12px; }
+.cikti-izgara article { min-width:0; overflow-wrap:anywhere; }
+.cikti-izgara .satir { flex-wrap:wrap; }
+#serbest-referans { margin-top:12px; }
+
+.maskot-kart img { background:transparent; }
+.poz-canli { display:flex; flex-wrap:wrap; align-items:center; gap:16px; margin:12px 0; }
+.poz-canli img { width:min(150px,100%); height:150px; object-fit:contain; }
+.poz-ornek { display:grid; justify-items:center; gap:5px; min-width:88px; }
+.poz-ornek img { width:58px; height:58px; object-fit:contain; }
+#serbest-referans-resim { display:block; max-width:100%; max-height:240px; margin-top:8px; border-radius:10px; }
+.cikti-canli img,.cikti-canli video { display:block; max-width:100%; max-height:60vh; margin:8px auto 0; }
+.cikti-canli audio { display:block; width:100%; margin-top:8px; }

@@ -11,7 +11,7 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Nunito:wght@700;800;900&display=swap">
-<link rel="stylesheet" href="/arayuz/app.css?v=0.4.0">
+<link rel="stylesheet" href="/arayuz/app.css?v=0.4.10">
 </head>
 <body>
 <header class="ust">
@@ -20,11 +20,14 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
     <nav class="ana-menu" aria-label="Ana menü">
       <button type="button" class="yazi-dugme" id="menu-olustur">Video oluştur</button>
       <button type="button" class="yazi-dugme" id="projeler-ac">Projelerim</button>
+      <button type="button" class="yazi-dugme" data-atolye-ac="ciktilar">Çıktılar</button>
       <div class="menu-kap">
         <button type="button" class="yazi-dugme" id="araclar-ac" aria-haspopup="true" aria-expanded="false" aria-controls="araclar-menu">Araçlar ▾</button>
         <div class="acilir-menu" id="araclar-menu" hidden>
           <button type="button" data-arac="blender">Blender 3B Stüdyo</button>
-          <button type="button" data-arac="serbest">Prompt Atölyesi</button>
+          <button type="button" data-arac="serbest" data-atolye-tur="gorsel">Görsel Atölyesi</button>
+          <button type="button" data-arac="serbest" data-atolye-tur="video">Klip Atölyesi</button>
+          <button type="button" data-arac="ses">Ses Atölyesi</button>
           <button type="button" data-arac="maskot">Yeni maskot tasarla</button>
           <button type="button" data-arac="toplu">Toplu üretim</button>
           <button type="button" data-arac="shorts">Uzun videodan Shorts</button>
@@ -34,6 +37,7 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
       <button type="button" class="yazi-dugme" id="ayarlar-ac">Ayarlar</button>
     </nav>
     <div class="ust-sag">
+      <button type="button" class="gorunum-dugme" id="detay-kisayol" aria-pressed="false">Ayrıntılı ayarlar</button>
       <button type="button" class="yazi-dugme" id="tema-gecis" title="Açık / Koyu arayüz teması" aria-label="Açık / Koyu tema değiştir">🌙 Koyu</button>
     </div>
   </div>
@@ -59,12 +63,19 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
   <!-- 0 · HIZLI YOL -->
   <section class="bolum hizli-yol" data-bolum="0" hidden>
     <div class="bolum-bas">
-      <h1>Konunu yaz, maskotun kendi sesinle anlatsın.</h1>
-      <p class="alt">Türkçe Shorts dakikalar içinde hazır. Kredi yok, abonelik yok, videoların bilgisayarında kalır.</p>
+      <h1>Bugün ne üretmek istiyorsun?</h1>
+      <p class="alt">Bir video projesi başlat veya tek başına kullanabileceğin görsel, klip ya da ses üret.</p>
     </div>
-    <div class="kutu">
+    <nav class="studyo-kartlari" aria-label="Üretim alanları">
+      <a class="studyo-kart" href="#video-projesi"><strong>Video projesi</strong><small>Kurgu, anlatım, altyazı ve montaj.</small></a>
+      <button type="button" class="studyo-kart" data-atolye-ac="serbest" data-atolye-tur="gorsel"><strong>Görsel oluştur</strong><small>FLUX veya LongCat ile PNG.</small></button>
+      <button type="button" class="studyo-kart" data-atolye-ac="serbest" data-atolye-tur="video"><strong>Klip oluştur</strong><small>Wan, LTX veya FramePack ile MP4.</small></button>
+      <button type="button" class="studyo-kart" data-atolye-ac="ses"><strong>Ses oluştur</strong><small>Anlatıcı sesi veya fon müziği.</small></button>
+    </nav>
+    <div class="kutu" id="video-projesi" tabindex="-1">
+      <h2>Yeni video projesi</h2>
       <label class="alan" for="hizli-konu"><span class="etiket">Videonun konusu</span></label>
-      <input type="text" id="hizli-konu" class="buyuk-girdi" maxlength="80" placeholder="ör. Ay'da yürümek neden zor?">
+      <input type="text" id="hizli-konu" class="buyuk-girdi" maxlength="500" placeholder="ör. Ay'da yürümek neden zor?">
       <div class="ornek-serit" aria-label="Örnek konular">
         <span class="ornek-etiket">Örnekler:</span>
         <button type="button" class="cip" data-ornek-konu="Ay'da yürümek neden zor?">Ay'da yürümek neden zor?</button>
@@ -72,8 +83,13 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
         <button type="button" class="cip" data-ornek-konu="Kahve beynimizi aslında nasıl kandırır?">Kahve beyni nasıl etkiler?</button>
         <button type="button" class="cip" data-ornek-konu="Okyanusun en derin yerinde ne var?">Okyanusun en derin yeri</button>
       </div>
-      <label class="alan" for="hizli-sablon"><span class="etiket">Şablon <button class="soru" data-yardim="sablon" aria-label="Yardım: şablon">?</button></span></label>
-      <select id="hizli-sablon" class="sablon-secici"><option value="">Serbest (şablonsuz)</option></select>
+      <div class="hizli-tercihler">
+        <label class="alan" for="hizli-sure"><span class="etiket">Yaklaşık video süresi</span>
+          <div class="sure-girdisi"><input type="number" id="hizli-sure" min="1" step="1" value="45" inputmode="numeric"><span>saniye</span></div>
+        </label>
+        <div><label class="alan" for="hizli-sablon"><span class="etiket">Şablon <button class="soru" data-yardim="sablon" aria-label="Yardım: şablon">?</button></span></label>
+      <select id="hizli-sablon" class="sablon-secici"><option value="">Serbest (şablonsuz)</option></select></div>
+      </div>
       <h2 class="hizli-alt-baslik">Nasıl görünsün?</h2>
       <div class="uretim-turleri hizli-turler" role="group" aria-label="Görünüm">
         <button type="button" class="dugme tur-kart" data-hizli-mod="maskot">
@@ -90,9 +106,10 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
         </button>
       </div>
       <div class="satir hizli-eylem">
-        <button type="button" class="dugme ana buyuk" id="hizli-olustur">🎬 Video oluştur</button>
-        <button type="button" class="dugme" data-git="1">Düzenle / ince ayar →</button>
+        <button type="button" class="dugme ana buyuk" id="hizli-olustur">Hızlı üret</button>
+        <button type="button" class="dugme" id="hizli-duzenle">Ayrıntılı düzenle →</button>
       </div>
+      <p class="not">Hızlı üretim mevcut ayarlarla çalışır. Ayrıntılı düzenlemede kurgu, ses, altyazı ve motoru seçebilirsin.</p>
       <p class="not" id="hizli-durum" role="status"></p>
     </div>
   </section>
@@ -132,6 +149,10 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
       <div class="maskot-izgara" id="maskotlar"></div>
       <div class="kutu poz-seridi-kutu">
         <h3>Bu maskotun pozları <button class="soru" data-yardim="poz" aria-label="Yardım: poz">?</button></h3>
+        <div class="poz-canli">
+          <img id="poz-canli-resim" alt="Şeffaf maskot önizlemesi">
+          <div><strong id="poz-canli-ad"></strong><p class="not">Bir poz seçerek maskotu arka plansız incele.</p></div>
+        </div>
         <div class="poz-seridi" id="poz-seridi"></div>
       </div>
       <div class="kutu" id="eksik-maskotlar" hidden>
@@ -153,7 +174,7 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
         <div class="konu-satiri">
           <label class="alan">
             <span class="etiket">Videonun konusu <button class="soru" data-yardim="konu" aria-label="Yardım: konu">?</button></span>
-            <input type="text" id="konu" maxlength="80" placeholder="ör. Ay'da yürümek neden zor?">
+            <input type="text" id="konu" maxlength="500" placeholder="ör. Ay'da yürümek neden zor?">
           </label>
           <label class="alan">
             <span class="etiket">Hedef süre (sn)</span>
@@ -480,9 +501,44 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
   </section>
   <!-- 5 · ARAÇLAR -->
   <section class="bolum" data-bolum="5" hidden>
+    <div class="atolye-gezinti">
+      <button type="button" class="dugme" data-git="0">← Stüdyo</button>
+      <nav aria-label="Atölyeler">
+        <button type="button" class="dugme" data-atolye-ac="serbest" data-atolye-tur="gorsel">Görsel</button>
+        <button type="button" class="dugme" data-atolye-ac="serbest" data-atolye-tur="video">Klip</button>
+        <button type="button" class="dugme" data-atolye-ac="ses">Ses</button>
+      </nav>
+    </div>
+    <div class="kutu" data-arac-panel="ses" hidden>
+      <h2>Ses Atölyesi</h2>
+      <p class="alt">Tek başına indirilebilir bir anlatım veya fon müziği oluştur.</p>
+      <div class="ses-atolye-izgara">
+        <form class="ic-kutu" id="atolye-anlatim">
+          <h3>Anlatım <span class="not">VoxCPM2</span></h3>
+          <label class="alan"><span class="etiket">Anlatıcı sesi</span><select id="atolye-ses-sec" required></select></label>
+          <label class="alan"><span class="etiket">Okunacak metin</span><textarea id="atolye-metin" rows="5" maxlength="600" required placeholder="Anlatıcının okuyacağı Türkçe metni yaz."></textarea></label>
+          <button type="submit" class="dugme ana">Anlatımı üret</button>
+          <p class="not" id="atolye-anlatim-durum" role="status"></p>
+          <div id="atolye-anlatim-sonuc" hidden><audio controls preload="none"></audio><a class="dugme" download="anlatim.wav">Anlatımı indir</a></div>
+        </form>
+        <form class="ic-kutu" id="atolye-muzik">
+          <h3>Fon müziği <span class="not">ACE-Step</span></h3>
+          <label class="alan"><span class="etiket">Müzik tarifi</span><textarea id="atolye-muzik-tarif" rows="5" maxlength="300" required placeholder="Ör. Sözsüz sakin piyano, hafif ritim."></textarea></label>
+          <button type="submit" class="dugme ana">Fon müziği üret</button>
+          <p class="not" id="atolye-muzik-durum" role="status"></p>
+          <div id="atolye-muzik-sonuc" hidden><audio controls preload="none"></audio><a class="dugme" download="fon-muzigi.wav">Müziği indir</a></div>
+        </form>
+      </div>
+    </div>
+    <section class="kutu" data-arac-panel="ciktilar" hidden>
+      <h2>Çıktı kütüphanesi</h2>
+      <p class="not">Bu tarayıcıda tamamlanan üretimler. Dosyalar üretildiği klasörde kalır.</p>
+      <div id="cikti-canli" class="kutu cikti-canli" hidden></div>
+      <div class="cikti-izgara" id="cikti-kutuphanesi"></div>
+    </section>
     <!-- PROMPT ATÖLYESİ (TEK PROMPT -> GÖRSEL / VİDEO) -->
     <div class="kutu" id="serbest-atolye" data-arac-panel="serbest" hidden>
-      <h2>Prompt Atölyesi — Türkçe fikirden doğrudan görsel veya video <button class="soru" data-yardim="pa" aria-label="Yardım: Prompt Atölyesi">?</button></h2>
+      <h2><span id="serbest-atolye-baslik">Klip Atölyesi</span> <button class="soru" data-yardim="pa" aria-label="Yardım: Prompt Atölyesi">?</button></h2>
       <p class="not">Türkçe ne görmek istediğini yaz. Atölye bunu seçtiğin motorun tarifine göre düzenler, puanlar ve eksiklerini söyler; üretmeden önce görüp düzenleyebilirsin. Anahtar gerekmez.</p>
       <div class="ayar-izgara">
         <label class="alan"><span class="etiket">Çıktı türü</span>
@@ -495,7 +551,7 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
         <label class="alan" id="serbest-ilkkare-alan"><span class="etiket">İlk kare motoru</span>
           <select id="serbest-ilkkare-motor">
             <option value="flux" selected>FLUX.2 klein 4B (hızlı)</option>
-            <option value="longcat" class="detay">LongCat-Image-Dev (yüksek ayrıntı)</option>
+            <option value="longcat">LongCat-Image-Dev (yüksek ayrıntı)</option>
           </select></label>
         <label class="alan"><span class="etiket">En-boy oranı</span>
           <select id="serbest-enboy">
@@ -505,6 +561,12 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
           </select></label>
         <label class="alan"><span class="etiket">Nasıl iyileştirilsin? <button class="soru" data-yardim="pa-llm" aria-label="Yardım: iyileştirme yöntemi">?</button></span>
           <select id="serbest-llm"></select></label>
+      </div>
+      <div class="ic-kutu" id="serbest-referans" hidden>
+        <label class="alan"><span class="etiket">Hazır ilk kare</span><input type="file" id="serbest-referans-dosya" accept="image/png,image/jpeg,image/webp"></label>
+        <img id="serbest-referans-resim" alt="Klipte kullanılacak ilk kare" hidden>
+        <p class="not" id="serbest-referans-durum" role="status"></p>
+        <button type="button" class="yazi-dugme" id="serbest-referans-kaldir" hidden>Seçimi kaldır</button>
       </div>
       <div id="serbest-motor-ayarlar" class="ic-kutu detay" style="margin-top:10px"></div>
       <label class="alan" style="margin-top:10px">
@@ -524,7 +586,7 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
         <button type="button" class="dugme" id="serbest-sablon-sil">Sil</button>
       </div>
       <div class="satir" style="margin-top:8px">
-        <button type="button" class="dugme ana" id="serbest-optimize">✨ Promptu optimize et ve önizle</button>
+        <button type="button" class="dugme ana" id="serbest-optimize">Tarifi hazırla ve düzenle</button>
         <span class="not" id="serbest-opt-durum" role="status"></span>
       </div>
       <div id="serbest-duzenle-alan" class="serbest-duzenle" hidden>
@@ -868,6 +930,6 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
 </dialog>
 
 
-<script src="/arayuz/app.js?v=0.4.0"></script>
+<script src="/arayuz/app.js?v=0.4.11"></script>
 </body>
 </html>

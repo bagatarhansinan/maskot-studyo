@@ -160,6 +160,7 @@ def _sure_olcum_ekle(motor, sure_sn):
 
 
 def _is_diske_kaydet(is_):
+    is_ = {**is_, "son_kayit": time.time()}
     with _DISK_KILIDI:
         klasor = is_.get("proje_klasor")
         if klasor and os.path.isdir(klasor):
@@ -196,6 +197,8 @@ def _is_diskten_oku(is_id):
         if os.path.isfile(durum_yol):
             with open(durum_yol, encoding="utf-8") as f:
                 veri = json.load(f)
+            if veri.get("id") != is_id:
+                return None
             # Sunucu yeniden başladıysa "calisiyor" kalmış iş artık çalışmıyordur
             if veri.get("durum") == "calisiyor":
                 veri["durum"] = "yarim"
@@ -367,7 +370,7 @@ def senaryo_dogrula(g):
                 sahne["wan_fps"] = 16 if int(s["wan_fps"]) == 16 else 24
             if s.get("wan_tohum") is not None:
                 sahne["wan_tohum"] = max(-1, min(2_147_483_647, int(s["wan_tohum"])))
-            if s.get("wan_offload") in ("group", "model"):
+            if s.get("wan_offload") in ("auto", "group", "model"):
                 sahne["wan_offload"] = s["wan_offload"]
             # İlk kare (FLUX / LongCat) ayarları
             if s.get("ik_adim") is not None:
@@ -789,7 +792,8 @@ def is_baslat(ad, fn, kilit=True, iptal=None, proje_klasor=None, asama_plani=Non
     def calis():
         try:
             is_["sonuc"] = fn(log)
-            asama_durumu_set("dogrulama", "tamamlandi")
+            if any(a["id"] == "dogrulama" for a in is_["asama_durumlari"]):
+                asama_durumu_set("dogrulama", "tamamlandi")
             is_["durum"] = "bitti"
             is_["asama"] = "bitti"
             is_["asama_aciklama"] = "Tamamlandı"
@@ -802,11 +806,14 @@ def is_baslat(ad, fn, kilit=True, iptal=None, proje_klasor=None, asama_plani=Non
                 asama_durumu_set(is_["asama"], "hata")
             is_.update(durum="hata", hata=getattr(err, "message", None) or str(err))
         finally:
-            if ad == "video":
-                _is_diske_kaydet(is_)
-            MASKOT_IPTALLERI.pop(is_["id"], None)
-            if kilit:
-                P._GPU_KILIDI.release()
+            is_["bitis"] = time.time()
+            try:
+                if ad == "video":
+                    _is_diske_kaydet(is_)
+            finally:
+                MASKOT_IPTALLERI.pop(is_["id"], None)
+                if kilit:
+                    P._GPU_KILIDI.release()
 
     threading.Thread(target=calis, daemon=True).start()
     return {"id": is_["id"]}
@@ -1214,12 +1221,12 @@ def kare(g: dict = Body(...)):
     except ValueError:
         kart = {"tur": "baslik", "yazi": ""}
     pozlar = P.maskot_pozlari(maskot)
-    poz = s.get("poz") if s.get("poz") in pozlar else pozlar[0]
+    poz = s.get("poz") if s.get("poz") in pozlar else next(iter(pozlar), "anlatiyor")
     sahne = {"metin": _metin(s.get("metin"), 600) or " ", "poz": poz, "kart": kart}
     mod = g.get("mod", "maskot")
     if mod not in ("maskot", "video", "karma"):
         mod = "maskot"
-    if mod == "karma":
+    if mod != "video":
         sahne["_maskot_src"] = f"/api/maskot-katmani/{maskot}/{poz}"
     klip = s.get("klip")
     if isinstance(klip, str) and klip.lower().endswith(".mp4") and _icinde(klip, YUKLENEN) and os.path.isfile(klip):
@@ -1229,13 +1236,12 @@ def kare(g: dict = Body(...)):
         sahne["_ilk_kare_onizleme"] = url(ik_dosya)
     if kart["tur"] == "gorsel" and os.path.isabs(kart.get("istem", "")):
         sahne["_gorsel"] = url(kart["istem"])
-    gor = senaryo_dogrula({"maskot": maskot, "sahneler": [{"metin": "x", "poz": P.maskot_pozlari(maskot)[0],
+    gor = senaryo_dogrula({"maskot": maskot, "sahneler": [{"metin": "x", "poz": poz,
                                                           "kart": {"tur": "baslik"}}], "mod": mod, "gorunum": g.get("gorunum")})
     sozler = sahne["metin"].split()[:3]
     kelimeler = [(w, 0.0, 9.0) for w in sozler]
     sayfa = html_yaz([sahne], [(0.0, 9.0)], kelimeler, 9.0, False, gor)
-    aktif_id = "a1" if len(sozler) >= 2 else "a0"
-    sayfa = sayfa.replace("</style>", f".altyazi:not(#{aktif_id}){{display:none!important;}}</style>")
+    sayfa = sayfa.replace("</style>", ".altyazi:not(#a0){display:none!important;}</style>")
     on_ek = "/dosya/" + maskot + "/"
     return sayfa.replace('src="assets/', f'src="{on_ek}').replace('muted playsinline', 'muted playsinline autoplay')
 
@@ -1246,7 +1252,7 @@ def onizleme_baslat(g: dict = Body(...)):
         senaryo = senaryo_dogrula(g)
     except ValueError as err:
         raise HTTPException(400, str(err))
-    klasor = os.path.join(CIKTI, "onizleme", time.strftime("%Y%m%d_%H%M%S"))
+    klasor = os.path.join(CIKTI, "onizleme", time.strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:8])
     return is_baslat("onizleme", lambda log: {"resim": url(onizleme(senaryo, klasor))}, kilit=False)
 
 
@@ -1524,6 +1530,9 @@ def kurgu_tasarla(g: KurguIstegi, x_kurgu_anahtari: str = Header(default="")):
         "hedef_sure_sn": g.hedef_sure_sn,
         "taslak_tahmini_sn": kurgu.taslak_suresi_tahmin(temiz["sahneler"]),
         "dil_onerileri": dil_onerileri,
+        "anlati_uyarilari": kurgu.kurgu_anlati_uyarilari(temiz["sahneler"]) if g.odak == "tumu" else [],
+        "gorsel_uyarilar": kurgu.kurgu_gorsel_uyarilari(temiz["sahneler"], g.motor, g.ilk_kare_motor)
+        if g.mod != "maskot" else {},
         "saglayici": saglayici,
         "yedek_notu": yedek_notu,
     }
@@ -1671,7 +1680,7 @@ def yukle(dosya_: UploadFile = File(..., alias="dosya")):
     if uzanti not in (".wav", ".mp3", ".ogg", ".m4a", ".flac", ".png", ".jpg", ".jpeg", ".webp"):
         raise HTTPException(400, "Bu dosya türü desteklenmiyor (ses: wav/mp3/ogg/m4a/flac, resim: png/jpg/webp).")
     os.makedirs(YUKLENEN, exist_ok=True)
-    ad = time.strftime("%Y%m%d_%H%M%S_") + re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(dosya_.filename))[-60:]
+    ad = time.strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:8] + "_" + re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(dosya_.filename))[-60:]
     yol = os.path.join(YUKLENEN, ad)
     toplam = 0
     sinir = 50 * 1024 * 1024
@@ -1791,7 +1800,10 @@ def is_durumu(is_id: str):
     is_ = ISLER.get(is_id) or _is_diskten_oku(is_id)
     if not is_:
         raise HTTPException(404, "İş bulunamadı (uygulama yeniden başlatılmış olabilir).")
-    return {**is_, "gecen_sn": round(time.time() - is_["baslangic"])}
+    son = time.time() if is_["durum"] == "calisiyor" else (
+        is_.get("bitis") or is_.get("son_kayit") or is_["baslangic"]
+    )
+    return {**is_, "gecen_sn": max(0, round(son - is_["baslangic"]))}
 
 
 @app.post("/api/iptal")
@@ -2279,6 +2291,13 @@ def serbest_uret_uc(g: dict = Body(...)):
     damga = time.strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:6]
 
     bulut_mu = tur == "video" and bulut_motor_mu(motor)
+    referans = _metin(g.get("referans"), 1024)
+    if referans:
+        if tur != "video" or bulut_mu:
+            raise HTTPException(400, "Hazır ilk kare için yerel bir klip motoru seç.")
+        if not (_icinde(referans, YUKLENEN) and os.path.isfile(referans)
+                and os.path.splitext(referans)[1].lower() in (".png", ".jpg", ".jpeg", ".webp")):
+            raise HTTPException(400, "İlk kare bulunamadı. Görseli yeniden seç.")
     if bulut_mu:
         from uretim.bulut_motor import bulut_anahtar_hazir
         ok, eksikler = bulut_anahtar_hazir(motor)
@@ -2325,15 +2344,19 @@ def serbest_uret_uc(g: dict = Body(...)):
             return {"tur": "video", "motor": motor, "yol": hedef, "url": url(hedef), "ad": os.path.basename(hedef)}
 
         # Yerel video motorları (LTX / FramePack / Wan): önce ilk kare, sonra hareket
-        kare_yol = os.path.join(hedef_kok, f"{damga}_ilkkare.png")
-        log(f"1/2 İlk kare üretiliyor ({ilk_kare_motor})…")
-        if ilk_kare_motor == "longcat":
-            longcat_gorsel_uret(_calis, (ilk_kare or hareket) + ", no text", kare_yol, genislik=gw, yukseklik=gh, adim=ik_adim, rehber=ik_rehber, tohum=ik_tohum)
+        if referans:
+            kare_yol = referans
+            log("1/2 Hazır ilk kare kullanılıyor.")
         else:
-            _calis([TTS_PY, os.path.join(KOK, "uretim", "gorsel.py"),
-                    "--istem", (ilk_kare or hareket) + ", no text", "--cikti", kare_yol,
-                    "--genislik", str(gw), "--yukseklik", str(gh),
-                    "--adim", str(ik_adim), "--rehber", str(ik_rehber), "--tohum", str(ik_tohum)])
+            kare_yol = os.path.join(hedef_kok, f"{damga}_ilkkare.png")
+            log(f"1/2 İlk kare üretiliyor ({ilk_kare_motor})…")
+            if ilk_kare_motor == "longcat":
+                longcat_gorsel_uret(_calis, (ilk_kare or hareket) + ", no text", kare_yol, genislik=gw, yukseklik=gh, adim=ik_adim, rehber=ik_rehber, tohum=ik_tohum)
+            else:
+                _calis([TTS_PY, os.path.join(KOK, "uretim", "gorsel.py"),
+                        "--istem", (ilk_kare or hareket) + ", no text", "--cikti", kare_yol,
+                        "--genislik", str(gw), "--yukseklik", str(gh),
+                        "--adim", str(ik_adim), "--rehber", str(ik_rehber), "--tohum", str(ik_tohum)])
 
         log(f"2/2 Video hareketlendiriliyor ({motor})…")
         hr = hareket or ilk_kare
@@ -2367,7 +2390,7 @@ def serbest_uret_uc(g: dict = Body(...)):
             wan_rehber = str(round(min(12.0, max(1.0, float(g.get("wan_rehber") if g.get("wan_rehber") is not None else 5.0))), 1))
             wan_fps = str(16 if int(g.get("wan_fps") or 24) == 16 else 24)
             wan_tohum = str(max(-1, min(2_147_483_647, int(g.get("wan_tohum") if g.get("wan_tohum") is not None else -1))))
-            wan_off = "model" if g.get("wan_offload") == "model" else "group"
+            wan_off = g.get("wan_offload") if g.get("wan_offload") in ("model", "group") else "auto"
             # Wan I2V: ilk kare tarifini hareketle birlikte vermek tutarlılığı artırır (2. rapor, E1)
             wan_istem = ", ".join(dict.fromkeys(", ".join(p for p in (hareket, ilk_kare) if p).split(", ")))[:700] or hr
             _calis([TTS_PY, os.path.join(KOK, "uretim", "video.py"),

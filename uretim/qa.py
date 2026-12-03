@@ -23,7 +23,8 @@ def video_bilgisi(video_yolu):
         raise FileNotFoundError(f"Video dosyası yok: {video_yolu}")
     ff = ffmpeg_yolu()
     proc = subprocess.run([ff, "-hide_banner", "-i", video_yolu],
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                          encoding="utf-8", errors="replace")
     bilgi = proc.stderr
 
     sure_m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", bilgi)
@@ -31,9 +32,13 @@ def video_bilgisi(video_yolu):
     if sure_m:
         sure_sn = int(sure_m.group(1)) * 3600 + int(sure_m.group(2)) * 60 + float(sure_m.group(3))
 
-    video_m = re.search(r"Stream #\d+:\d+.*Video:\s*([^,\s]+).*?,\s*(\d{2,5})x(\d{2,5})\b", bilgi)
-    fps_m = re.search(r"(\d+(?:\.\d+)?)\s*fps\b", bilgi)
-    ses_var = bool(re.search(r"Stream #\d+:\d+.*Audio:", bilgi))
+    akislar = re.findall(r"^\s*Stream #\d+:\d+[^\n]*?:\s*(Video|Audio):\s*([^\n]+)",
+                         bilgi, re.MULTILINE)
+    video = next((detay for tur, detay in akislar
+                  if tur == "Video" and "(attached pic)" not in detay), "")
+    video_m = re.search(r"^([^,\s]+).*?,\s*(\d{1,5})x(\d{1,5})\b", video)
+    fps_m = re.search(r"(\d+(?:\.\d+)?)\s*fps\b", video)
+    ses_var = any(tur == "Audio" for tur, _ in akislar)
 
     return {
         "dosya": os.path.abspath(video_yolu),

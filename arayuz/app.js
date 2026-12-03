@@ -1,7 +1,7 @@
 /* Maskot Stüdyo arayüzü: 4 adımlı sihirbaz. */
 "use strict";
 
-const BEKLENEN_SURUM = "0.4.0";
+const BEKLENEN_SURUM = "0.4.11";
 
 const YARDIM = {
   sablon: ["Şablon", "Hazır video kalıbı: sahne sırası, kart türleri ve anlatım tonu. Yapay zekâ bağlıysa kurgu bu kalıba göre yazılır; bağlı değilse kalıbın iskeleti gelir, metinleri sen doldurursun."],
@@ -152,7 +152,8 @@ async function api(yol, govde, yontem) {
   }
   return veri;
 }
-function planGecersizKil() { D.sonPlan = null; }
+let planSira = 0;
+function planGecersizKil() { D.sonPlan = null; planSira++; }
 
 let bildirimSayac;
 function bildir(m, hata = false) {
@@ -173,12 +174,9 @@ function yukle() {
 async function isBekle(id, ilerle, agCb) {
   let hataSay = 0;
   for (;;) {
+    let is;
     try {
-      const is = await api(`/api/is/${id}`);
-      if (hataSay && agCb) agCb("");
-      hataSay = 0;
-      if (ilerle) ilerle(is);
-      if (is.durum !== "calisiyor") return is;
+      is = await api(`/api/is/${id}`);
     } catch (err) {
       if (err.status === 404) throw err;
       hataSay++;
@@ -186,6 +184,10 @@ async function isBekle(id, ilerle, agCb) {
       await new Promise((r) => setTimeout(r, Math.min(8000, 1500 * hataSay)));
       continue;
     }
+    if (hataSay && agCb) agCb("");
+    hataSay = 0;
+    if (ilerle) ilerle(is);
+    if (is.durum !== "calisiyor") return is;
     await new Promise((r) => setTimeout(r, 1500));
   }
 }
@@ -211,9 +213,10 @@ const yeniSahne = () => ({
 
 // ── adımlar ──────────────────────────────────────────────────────────────────────────────────────
 function adimaGit(n) {
+  if (D.adim === 3 && n !== 3) provaTemizle();
   D.adim = n;
   $("#adimlar").closest(".ust-ic").hidden = n === 0 || n === 5;
-  if (n === 0) { $("#hizli-konu").value = D.konu || ""; modCiz(); }
+  if (n === 0) { $("#hizli-konu").value = D.konu || ""; $("#hizli-sure").value = D.hedefSure; modCiz(); }
   if (n === 5) aracCiz();
   if (n === 0) $("#menu-olustur").setAttribute("aria-current", "page"); else $("#menu-olustur").removeAttribute("aria-current");
   $$(".bolum").forEach((b) => (b.hidden = +b.dataset.bolum !== n));
@@ -224,10 +227,11 @@ function adimaGit(n) {
   });
   if (n === 1) { cizMotorlar(); modCiz(); }
   if (n === 2) { cizSahneler(); kareGuncelle(); }
-  if (n === 3) { cizSesler(); cizMuzikler(); cizTemalar(); cizProvaSecici(); }
-  if (n === 4) { cizOzet(); konuUyarisiCiz(); }
+  if (n === 3) { cizSesler(); cizMuzikler(); cizTemalar(); cizProvaSecici(); document.dispatchEvent(new Event("gorunum-acildi")); }
+  if (n === 4) konuUyarisiCiz();
   window.scrollTo({ top: 0, behavior: "smooth" });
   kaydet();
+  if (n === 4) return cizOzet();
 }
 
 // ── 1 · üretim türü ve maskot ────────────────────────────────────────────────────────────────────
@@ -236,7 +240,7 @@ function cizMotorlar() {
   const don = D.bilgi?.donanim;
   const donEl = $("#donanim-ozet");
   if (donEl && don) {
-    donEl.textContent = `Algılanan donanım: ${don.gpu_ad} (${don.vram_gb} GB ekran kartı belleği, ${don.ram_gb} GB RAM) · Otomatik hız profili: ${don.etiket}`;
+    donEl.textContent = `Algılanan donanım: ${don.gpu_ad} (${don.vram_gb} GB ekran kartı belleği, ${don.ram_gb} GB RAM) · Otomatik profil: ${don.etiket}${don.wan ? ` · Wan: ${({group:"blok aktarımı",model:"model aktarımı",gpu:"tam GPU"})[don.wan.offload]}` : ""}`;
   }
   const kap = $("#motor-durum-liste");
   if (!kap) return;
@@ -273,13 +277,26 @@ function cizMotorlar() {
     (bulut.length ? `<div class="motor-bolum-bas">Bulut Video API Motorları (Seedance 1.5/2, Kling, Veo 3.1, Hailuo)</div>` + bulut.map(kartHtml).join("") : "");
 }
 
+const seffafPoz = (klasor, poz) => "/api/maskot-katmani/" + klasor.split("/").map(encodeURIComponent).join("/") + "/" + encodeURIComponent(poz);
+function pozCanliCiz(ad) {
+  const maskot = maskotBilgi(), poz = maskot?.pozlar.find(p => p.ad === ad) || maskot?.pozlar[0];
+  if (!poz) return;
+  $("#poz-canli-resim").src = seffafPoz(maskot.klasor, poz.ad);
+  $("#poz-canli-ad").textContent = `${maskot.ad} · ${poz.etiket}`;
+  $$("#poz-seridi button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.canliPoz === poz.ad)));
+}
+$("#poz-seridi").addEventListener("click", e => {
+  const b = e.target.closest("[data-canli-poz]");
+  if (b) pozCanliCiz(b.dataset.canliPoz);
+});
 function cizMaskotlar() {
   const kutuphane = D.bilgi.maskot_kutuphanesi || [];
   $("#maskotlar").innerHTML = D.bilgi.maskotlar.map((m) =>
     `<button class="maskot-kart" data-maskot="${esc(m.klasor)}" aria-pressed="${m.klasor === D.maskot}">
-       <img src="${esc(m.resim)}" alt="">${esc(m.ad)}<small>${m.pozlar.length} poz hazır</small></button>`).join("");
+       <img src="${esc(m.pozlar.length ? seffafPoz(m.klasor, m.pozlar[0].ad) : m.resim)}" alt="">${esc(m.ad)}<small>${m.pozlar.length} poz hazır</small></button>`).join("");
   $("#poz-seridi").innerHTML = (maskotBilgi()?.pozlar || []).map((p) =>
-    `<figure><img src="${esc(p.resim)}" alt="" loading="lazy"><figcaption>${esc(p.etiket)}</figcaption></figure>`).join("");
+    `<button type="button" class="dugme poz-ornek" data-canli-poz="${esc(p.ad)}" aria-pressed="false"><img src="${esc(seffafPoz(maskotBilgi().klasor, p.ad))}" alt="" loading="lazy"><span>${esc(p.etiket)}</span></button>`).join("");
+  pozCanliCiz(D.sahneler[D.secili]?.poz);
   const eksikler = kutuphane.filter((m) => m.hazir < m.toplam);
   $("#eksik-maskotlar").hidden = !eksikler.length;
   $("#eksik-maskot-liste").innerHTML = eksikler.map((m) =>
@@ -630,7 +647,7 @@ function sahneGovde(s, i, uyari) {
           </details>`);
         } else if (m === "wan") {
           const wanKare = s.wan_kare ?? 49, wanAdim = s.wan_adim ?? 20, wanRehber = s.wan_rehber ?? 5.0;
-          const wanFps = s.wan_fps ?? 24, wanTohum = s.wan_tohum ?? -1, wanOff = s.wan_offload || "group";
+          const wanFps = s.wan_fps ?? 24, wanTohum = s.wan_tohum ?? -1, wanOff = s.wan_offload || "auto";
           const donNot = "Wan 2.2 TI2V-5B · FP8 layerwise casting + blok bazlı GPU/CPU offload · İzole UMT5 metin kodlama · 8 GB VRAM uyumlu";
           bloklar.push(`<details class="ic-kutu acilir detay" style="margin-top:8px">
             <summary><strong>Wan 2.2 gelişmiş ayarlar</strong> (isteğe bağlı · önerilen değerler hazır)</summary>
@@ -645,7 +662,7 @@ function sahneGovde(s, i, uyari) {
               <label class="alan"><span class="etiket">FPS</span>
                 <select data-wan-fps><option value="24" ${+wanFps === 24 ? "selected" : ""}>24 fps (sinematik)</option><option value="16" ${+wanFps === 16 ? "selected" : ""}>16 fps (hızlı)</option></select></label>
               <label class="alan"><span class="etiket">Bellek aktarım (Offload)</span>
-                <select data-wan-offload><option value="group" ${wanOff === "group" ? "selected" : ""}>Blok bazlı (8 GB önerilen)</option><option value="model" ${wanOff === "model" ? "selected" : ""}>Model bazlı (yalnız 12+ GB VRAM; 8 GB'ta çok yavaş)</option></select></label>
+                <select data-wan-offload><option value="auto" ${wanOff === "auto" ? "selected" : ""}>Otomatik (donanıma göre)</option><option value="group" ${wanOff === "group" ? "selected" : ""}>Blok bazlı (8 GB önerilen)</option><option value="model" ${wanOff === "model" ? "selected" : ""}>Model bazlı (yalnız 12+ GB VRAM; 8 GB'ta çok yavaş)</option></select></label>
               <label class="alan"><span class="etiket">Tohum / Seed (-1 rastgele)</span>
                 <input type="number" data-wan-tohum min="-1" max="2147483647" step="1" value="${wanTohum}"></label>
             </div>
@@ -930,6 +947,29 @@ $("#kurgu-hedef-sure").addEventListener("input", (e) => {
 });
 
 let aiTaslagi = null;
+let kurguBekleniyor = false;
+const kurguBaglami = () => JSON.stringify([
+  D.konu, D.maskot, D.mod, D.varsayilanMotor, D.sablon,
+  $("#kurgu-hedef-sure").value, $("#kurgu-saglayici").value,
+  $("#kurgu-model")?.value, D.sahneler,
+]);
+function kurguHarmanla(eski, yeni, odak) {
+  if (!eski) return {...yeniSahne(), ...yeni};
+  if (eski.koru) return eski;
+  if (odak === "metin") {
+    const sahne = {...eski, metin: yeni.metin};
+    if (sahne.metin !== eski.metin) {
+      delete sahne.onayli_ses; delete sahne.onayli_ses_fp; delete sahne.olculenSure;
+    }
+    return sahne;
+  }
+  const sahne = {...eski};
+  const alanlar = ["poz", "kart", "ilk_kare", "hareket", "video_istemi",
+    "blender_poz", "blender_hareket", "blender_kamera"];
+  for (const alan of alanlar) if (yeni[alan] !== undefined) sahne[alan] = yeni[alan];
+  if (odak !== "gorsel") return kurguHarmanla(sahne, yeni, "metin");
+  return sahne;
+}
 async function kurguIstegiGonder(odak = "tumu", sahneIndeks = null) {
   const dugme = $("#kurgu-ai"), durum = $("#kurgu-ai-durum");
   const konu = D.konu.trim(), maskot = D.maskot;
@@ -944,6 +984,9 @@ async function kurguIstegiGonder(odak = "tumu", sahneIndeks = null) {
   // Anahtar yoksa sunucu kendisi Ollama'ya ya da hazır şablona düşer
   const sagBilgi = D.bilgi?.llm_saglayicilari?.[saglayici];
   const etiket = sagBilgi && sagBilgi.anahtar_gerekli && !sagBilgi.hazir ? "anahtarsız" : saglayici;
+  if (kurguBekleniyor) return;
+  const baslangic = kurguBaglami();
+  kurguBekleniyor = true;
   aiTaslagi = null; dugme.disabled = true;
   $("#kurgu-taslak-icerik").hidden = true;
   const basMs = Date.now();
@@ -960,14 +1003,20 @@ async function kurguIstegiGonder(odak = "tumu", sahneIndeks = null) {
       konu, maskot, mod, motor, ilk_kare_motor, saglayici, llm_model, hedef_sure_sn: hedef, odak,
       mevcut_sahneler: odak !== "tumu" ? D.sahneler : null, sahne_indeks: sahneIndeks, sablon: D.sablon || null,
     });
+    if (baslangic !== kurguBaglami()) {
+      durum.textContent = "Kurgu hazırlanırken ayarlar veya sahneler değişti. Yeni bir istek başlat.";
+      return;
+    }
+    if (odak !== "tumu" && sonuc.saglayici === "Sablon") {
+      durum.textContent = "Bu düzenleme için çalışan bir yapay zekâ sağlayıcısı gerekiyor. Mevcut sahneler korundu.";
+      return;
+    }
     if (odak === "tek_sahne" && sahneIndeks !== null && sonuc.sahneler[0]) {
-      const eski = D.sahneler[sahneIndeks];
-      D.sahneler[sahneIndeks] = {
-        ...eski, ...sonuc.sahneler[0],
-        klip: eski.klip, motor: eski.motorOzel ? eski.motor : motor, motorOzel: eski.motorOzel, koru: eski.koru,
-      };
+      geriAlYedek = {sahneler: structuredClone(D.sahneler), secili: D.secili, kurguKonu: D.kurguKonu};
+      D.sahneler[sahneIndeks] = kurguHarmanla(D.sahneler[sahneIndeks], sonuc.sahneler[0], odak);
+      $("#kurgu-geri-al").hidden = false;
       cizSahneler(); kareGuncelle(); kaydet();
-      durum.textContent = `${sahneIndeks + 1}. sahne yenilendi.`;
+      durum.textContent = [`${sahneIndeks + 1}. sahne işlendi.`, ...(sonuc.gorsel_uyarilar?.[1] || [])].join(" ");
       return;
     }
     aiTaslagi = { ...sonuc, maskot, konu, hedef, mod, odak };
@@ -980,17 +1029,18 @@ async function kurguIstegiGonder(odak = "tumu", sahneIndeks = null) {
         D.mod !== "maskot" && s.ilk_kare ? `İlk kare: ${s.ilk_kare}` : "",
         D.mod !== "maskot" && s.hareket ? `Hareket: ${s.hareket}` : "",
         D.mod !== "maskot" && s.blender_poz ? `Blender: ${s.blender_poz} / ${s.blender_hareket || "konusma"} / ${s.blender_kamera || "yavas_gecis"}` : "",
+        ...(sonuc.gorsel_uyarilar?.[idx + 1] || []),
       ].filter(Boolean);
       li.innerHTML = `<strong>Sahne ${idx + 1}</strong><br>${detaylar.map(esc).join("<br>")}`;
       return li;
     }));
     $("#kurgu-taslak-icerik").hidden = false;
     taslakAktar();
-    durum.textContent = `${ozetMetin} · Sahnelere aktarıldı. ${sonuc.yedek_notu || ""}`.trim();
-    return true;
+    durum.textContent = `${ozetMetin} · Sahnelere aktarıldı. ${[sonuc.yedek_notu, ...(sonuc.anlati_uyarilari || [])].filter(Boolean).join(" ")}`.trim();
+    return sonuc;
   } catch (err) {
     durum.textContent = err.message;
-  } finally { clearInterval(sayac); dugme.disabled = false; }
+  } finally { clearInterval(sayac); dugme.disabled = false; kurguBekleniyor = false; }
 }
 
 $("#kurgu-ai").addEventListener("click", () => kurguIstegiGonder("tumu"));
@@ -1005,14 +1055,18 @@ function taslakAktar() {
   D.kurguKonu = aiTaslagi.konu;
   const yeni = aiTaslagi.sahneler.map((s, idx) => {
     const eski = D.sahneler[idx];
+    if (aiTaslagi.odak !== "tumu") return kurguHarmanla(eski, s, aiTaslagi.odak);
     if (eski && eski.koru) return eski;  // korunan sahneye dokunma
     const harman = { ...yeniSahne(), ...s };
+    if (eski?.ilk_kare_dosya) {
+      for (const alan of ["ilk_kare_dosya", "ilk_kare_url", "ilk_kare_motor"]) harman[alan] = eski[alan];
+    }
     if (eski?.klip) harman.klip = eski.klip;  // yüklenmiş klibi sakla
     if (eski?.motorOzel) { harman.motor = eski.motor; harman.motorOzel = true; }
     else { harman.motor = D.varsayilanMotor; harman.motorOzel = false; }
     return harman;
   });
-  D.sahneler = yeni;
+  D.sahneler = [...yeni, ...D.sahneler.slice(yeni.length).filter(s => s.koru || s.klip || s.ilk_kare_dosya)];
   D.secili = 0;
   aiTaslagi = null;
   $("#kurgu-geri-al").hidden = false;
@@ -1103,23 +1157,30 @@ function gorunum() {
 }
 function kareGuncelle() {
   clearTimeout(kareSayac);
+  if (D.adim !== 2) return;
   const sira = ++kareSira;
   kareSayac = setTimeout(async () => {
     const s = D.sahneler[D.secili];
-    if (!s) return;
+    if (!s) {
+      $("#kare").srcdoc = "";
+      $("#onizleme-baslik").textContent = "Sahne yok";
+      $("#kare-durum").textContent = "Önizleme için bir sahne ekle.";
+      return;
+    }
     $("#onizleme-baslik").textContent = `Sahne ${D.secili + 1} / ${D.sahneler.length}`;
     try {
       const html = await api("/api/kare", { mod: D.mod === "serbest" ? "maskot" : D.mod, maskot: D.maskot, sahne: s, gorunum: gorunum() });
-      if (sira === kareSira) {
+      if (sira === kareSira && D.adim === 2) {
         $("#kare").srcdoc = html;
-        $("#kare-durum").textContent = D.mod !== "maskot" && !s.klip
-          ? `Bu sahne ${sahneKaynakEtiket(s)} ile üretilecek.`
-          : "Yerleşim önizlemesi. Ses ve altyazı senkronu 3. adımda prova edilebilir.";
+        $("#kare-durum").textContent = s.klip ? "Hazır klip ve canlı yerleşim."
+          : s.ilk_kare_dosya && D.mod !== "maskot" ? "Onaylı ilk kare ve canlı yerleşim. Hareket üretimde eklenir."
+          : D.mod !== "maskot" ? `Yerleşim önizlemesi · ${sahneKaynakEtiket(s)} henüz üretilmedi.`
+          : "Canlı yerleşim. Ses ve altyazı zamanlamasını sonraki adımda prova edebilirsin.";
       }
     } catch {
-      if (sira === kareSira) { $("#kare").srcdoc = ""; $("#kare-durum").textContent = "Önizleme yüklenemedi."; }
+      if (sira === kareSira && D.adim === 2) { $("#kare").srcdoc = ""; $("#kare-durum").textContent = "Önizleme yüklenemedi."; }
     }
-  }, 300);
+  }, 150);
 }
 function kareOlcekle() {
   const oran = D.enBoy || "9:16";
@@ -1236,6 +1297,7 @@ function secimTikla(kap, isle) {
 secimTikla($("#sesler"), (k) => {
   if (D.ses !== k.dataset.ses) {
     D.ses = k.dataset.ses;
+    provaTemizle();
     D.sahneler.forEach((s) => { delete s.onayli_ses; delete s.onayli_ses_fp; delete s.olculenSure; });
   }
   cizSesler();
@@ -1245,7 +1307,12 @@ secimTikla($("#muzikler"), (k) => {
   else if (k.dataset.muzikYok) D.muzik = { tur: "yok" };
   cizMuzikler();
 });
-secimTikla($("#temalar"), (k) => { D.tema = k.dataset.tema; cizTemalar(); kareGuncelle(); provaGorunumTazele(true); });
+secimTikla($("#temalar"), (k) => {
+  D.tema = k.dataset.tema;
+  cizTemalar();
+  document.dispatchEvent(new Event("gorunum-acildi"));
+  provaGorunumTazele(true);
+});
 $("#altyazi-konum").addEventListener("change", (e) => { D.altyaziKonum = e.target.value; kaydet(); provaGorunumTazele(false); });
 $("#altyazi-boyut").addEventListener("input", (e) => {
   D.altyaziBoyut = +e.target.value;
@@ -1263,10 +1330,29 @@ $("#muzik-seviye").addEventListener("input", (e) => {
 });
 
 let sonProvaSonuc = null;
+let provaSira = 0, provaKareSira = 0;
+function provaTemizle() {
+  provaSira++;
+  sonProvaSonuc = null;
+  $("#prova-ses").pause();
+  $("#prova-muzik").pause();
+  $("#prova-alan").hidden = true;
+  $("#prova-altyazi-katman").hidden = true;
+  $("#prova-telaffuz-uyari").hidden = true;
+  $("#prova-yeniden").hidden = true;
+  $("#prova-onayla").hidden = true;
+  $("#prova-durum").textContent = "";
+  $("#prova-baslat").disabled = !D.sahneler.length;
+  $("#prova-yeniden").disabled = false;
+}
 function cizProvaSecici() {
   const sec = $("#prova-sahne-sec");
   if (!sec) return;
+  provaTemizle();
   sec.innerHTML = D.sahneler.map((s, i) => `<option value="${i}" ${i === D.secili ? "selected" : ""}>Sahne ${i + 1}: ${esc((s.metin || "").slice(0, 42))}</option>`).join("");
+}
+function provaKareYaz(html) {
+  $("#prova-kare").srcdoc = html.replace("</style>", ".altyazi{display:none!important;}</style>");
 }
 function provaAltyaziGuncelle(zamanSn) {
   const katman = $("#prova-altyazi-katman");
@@ -1299,14 +1385,14 @@ function provaGorunumTazele(kareYenile = false) {
     const t = sesEl && sesEl.currentTime > 0 ? sesEl.currentTime : ((sonProvaSonuc.gruplar?.[0]?.bas || 0) + 0.05);
     provaAltyaziGuncelle(t);
   }
-  if (kareYenile) {
-    const idx = Number($("#prova-sahne-sec")?.value || 0);
-    const s = D.sahneler[idx];
-    if (s) {
-      api("/api/kare", { mod: D.mod, maskot: D.maskot, sahne: s, gorunum: gorunum() })
-        .then((kareHtml) => { $("#prova-kare").srcdoc = kareHtml; })
-        .catch(() => {});
-    }
+  if (kareYenile && sonProvaSonuc) {
+    const sonuc = sonProvaSonuc;
+    const sira = ++provaKareSira;
+    api("/api/kare", { mod: D.mod === "serbest" ? "maskot" : D.mod, maskot: D.maskot, sahne: sonuc.sahne, gorunum: gorunum() })
+      .then((html) => {
+        if (sonuc === sonProvaSonuc && sira === provaKareSira) provaKareYaz(html);
+      })
+      .catch(() => {});
   }
 }
 function provaMuzikKonumla(sesEl, muzEl) {
@@ -1322,27 +1408,32 @@ async function sahneProvaCalistir(yeniden = false) {
   const idx = Number($("#prova-sahne-sec").value || 0);
   const s = D.sahneler[idx];
   if (!s || !s.metin.trim()) return bildir("Seçili sahnenin metni boş.", true);
+  provaTemizle();
+  const sira = provaSira;
   const durum = $("#prova-durum"), uyari = $("#prova-telaffuz-uyari"), alan = $("#prova-alan");
   $("#prova-baslat").disabled = true; $("#prova-yeniden").disabled = true;
   durum.textContent = "Seçili sahne seslendiriliyor ve altyazı hizalanıyor (Wan/LTX çalıştırılmaz)…";
   uyari.hidden = true;
   try {
     const hizliProva = !($("#prova-tam-kalite")?.checked);
-    const [kareHtml, provaYanit] = await Promise.all([
-      api("/api/kare", { mod: D.mod === "serbest" ? "maskot" : D.mod, maskot: D.maskot, sahne: s, gorunum: gorunum() }),
-      api("/api/sahne-prova", { metin: s.metin, ses: D.ses, telaffuz: D.telaffuz && !hizliProva, altyazi_boyut: D.altyaziBoyut, yeniden, hizli: hizliProva }),
-    ]);
+    const provaYanit = await api("/api/sahne-prova", {
+      metin: s.metin, ses: D.ses, telaffuz: D.telaffuz && !hizliProva,
+      altyazi_boyut: D.altyaziBoyut, yeniden, hizli: hizliProva,
+    });
+    if (sira !== provaSira) return;
     let sonuc = provaYanit.hazir ? provaYanit.sonuc : null;
     if (!sonuc) {
       const is = await isBekle(provaYanit.id);
       if (is.durum !== "bitti") throw new Error(is.hata || "Prova tamamlanamadı.");
       sonuc = is.sonuc;
     }
-    sonProvaSonuc = { idx, ...sonuc };
+    if (sira !== provaSira) return;
+    const kareHtml = await api("/api/kare", { mod: D.mod === "serbest" ? "maskot" : D.mod, maskot: D.maskot, sahne: s, gorunum: gorunum() });
+    if (sira !== provaSira) return;
+    sonProvaSonuc = { ...sonuc, idx, sahne: s };
     s.olculenSure = sonuc.sure_sn;
     // Iframe içindeki statik altyazıyı gizle ki canlı senkron altyazı katmanı tek başına görünsün
-    $("#prova-kare").srcdoc = kareHtml.replace("</style>", ".altyazi{display:none!important;}</style>");
-    setTimeout(() => { kareOlcekle(); provaAltyaziGuncelle(0); }, 60);
+    provaKareYaz(kareHtml);
     $("#prova-metin-goster").textContent = s.metin;
     const sesEl = $("#prova-ses"), muzEl = $("#prova-muzik");
     sesEl.pause(); muzEl.pause();
@@ -1374,22 +1465,28 @@ async function sahneProvaCalistir(yeniden = false) {
       uyari.hidden = false;
     }
     alan.hidden = false;
+    kareOlcekle();
+    provaAltyaziGuncelle(0);
     $("#prova-yeniden").hidden = false;
     $("#prova-onayla").hidden = false;
     durum.textContent = "Prova hazır. Oynat/durdur/sar sırasında altyazı ve fon müziği anlatıcı sesiyle senkron kalır.";
     kaydet();
   } catch (err) {
-    durum.textContent = err.message; bildir(err.message, true);
+    if (sira === provaSira) { durum.textContent = err.message; bildir(err.message, true); }
   } finally {
-    $("#prova-baslat").disabled = false; $("#prova-yeniden").disabled = false;
+    if (sira === provaSira) {
+      $("#prova-baslat").disabled = false;
+      $("#prova-yeniden").disabled = false;
+    }
   }
 }
 $("#prova-baslat").addEventListener("click", () => sahneProvaCalistir(false));
+$("#prova-sahne-sec").addEventListener("change", provaTemizle);
 $("#prova-yeniden").addEventListener("click", () => sahneProvaCalistir(true));
 $("#prova-onayla").addEventListener("click", () => {
   if (!sonProvaSonuc) return;
   const s = D.sahneler[sonProvaSonuc.idx];
-  if (!s) return;
+  if (s !== sonProvaSonuc.sahne || String(sonProvaSonuc.idx) !== $("#prova-sahne-sec").value) return;
   s.onayli_ses = sonProvaSonuc.ses_yol;
   s.onayli_ses_fp = sonProvaSonuc.ses_fp;
   s.olculenSure = sonProvaSonuc.sure_sn;
@@ -1431,7 +1528,6 @@ $("#muzik-dosya").addEventListener("change", async (e) => {
 });
 
 // ── 4 · üret ─────────────────────────────────────────────────────────────────────────────────────
-let planSira = 0;
 
 function planGovdesi(islemTuru, projeKlasor, yenidenSahne) {
   const etkinTur = islemTuru || (D.sonProjeKlasor ? D.islemTuru : "yeni");
@@ -1493,7 +1589,8 @@ $("#ozet").addEventListener("change", (e) => {
 });
 
 async function cizOzet() {
-  const sira = ++planSira;
+  planGecersizKil();
+  const sira = planSira;
   const ozet = $("#ozet"), dugme = $("#uret");
   dugme.disabled = true;
   ozet.innerHTML = `<h2>Bu videoda ne çalışacak?</h2><p class="not">Sunucu planı hesaplanıyor…</p>`;
@@ -1502,6 +1599,7 @@ async function cizOzet() {
     const plan = await api("/api/plan", govde);
     if (sira !== planSira) return; // eski yavaş yanıt yeni özeti ezmesin
     planiEkranaCiz(plan);
+    return plan;
   } catch (err) {
     if (sira !== planSira) return;
     ozet.innerHTML = `<h2>Bu videoda ne çalışacak?</h2><div class="hata-kutu">${esc(err.message)}</div>`;
@@ -1615,6 +1713,7 @@ function uretGorunum(hal) {
 }
 
 function sonucuGoster(sonuc) {
+  ciktiKaydet("proje", sonuc.video, sonuc.ad || "video.mp4");
   uretGorunum("bitti");
   $("#sonuc-video").src = sonuc.video; $("#indir").href = sonuc.video;
   $("#indir").download = sonuc.ad || "video.mp4";
@@ -1757,13 +1856,10 @@ $("#hiz-secici").addEventListener("click", (e) => {
 });
 
 $("#uret").addEventListener("click", () => {
-  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
   const p = D.sonPlan;
-  if (p) {
-    uretimBaslat(p.islem_turu, p.proje_klasor, p.yeniden_dene_sahne, p.plan_imza);
-  } else {
-    uretimBaslat(null, null, null, null);
-  }
+  if (!p || p.engeller.length) { cizOzet(); return; }
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+  uretimBaslat(p.islem_turu, p.proje_klasor, p.yeniden_dene_sahne, p.plan_imza);
 });
 $("#iptal").addEventListener("click", async () => {
   if (!window.confirm("Üretim durdurulsun mu? Tamamlanan sahneler korunur, sonra kaldığı yerden devam edebilirsin.")) return;
@@ -1837,11 +1933,19 @@ document.addEventListener("keydown", (e) => {
   if ((e.key === "Enter" || e.key === " ") && e.target.matches(".soru-ic")) e.target.click();
 });
 $$(".adim").forEach((a) => a.addEventListener("click", () => adimaGit(+a.dataset.adim)));
-$("#detay-modu").addEventListener("change", (e) => {
-  document.body.classList.toggle("detayli", e.target.checked);
-  try { localStorage.setItem(SAKLAMA + "-detay", e.target.checked ? "1" : ""); } catch { /* yok say */ }
+function detayCiz(acik) {
+  document.body.classList.toggle("detayli", acik);
+  $("#detay-modu").checked = acik;
+  $("#detay-kisayol").setAttribute("aria-pressed", String(acik));
+}
+function detaySec(acik) {
+  detayCiz(acik);
+  try { localStorage.setItem(SAKLAMA + "-detay", acik ? "1" : ""); } catch { /* yok say */ }
   cizMotorlar(); if (D.adim === 2) cizSahneler();
-});
+}
+$("#detay-modu").addEventListener("change", e => detaySec(e.target.checked));
+$("#detay-kisayol").addEventListener("click", () => detaySec(!$("#detay-modu").checked));
+$("#hizli-duzenle").addEventListener("click", () => { detaySec(true); adimaGit(1); });
 
 // ── ilk açılış sihirbazı ────────────────────────────────────────────────────────────────────────
 function kurulumGorulduYaz() { try { localStorage.setItem(SAKLAMA + "-kurulum", "1"); } catch { /* yok say */ } }
@@ -1911,6 +2015,13 @@ $("#kurulum-anahtar-test").addEventListener("click", async () => {
 });
 
 // ── hızlı yol (tek ekran) ve araçlar ────────────────────────────────────────────────────────────
+$("#hizli-sure").addEventListener("input", (e) => {
+  const sure = e.target.valueAsNumber;
+  if (!Number.isSafeInteger(sure) || sure < 1) return;
+  D.hedefSure = sure;
+  $("#kurgu-hedef-sure").value = sure;
+  kaydet();
+});
 $("#hizli-konu").addEventListener("input", (e) => { D.konu = e.target.value; $("#konu").value = D.konu; kaydet(); });
 $$("[data-hizli-mod]").forEach((d) => d.addEventListener("click", () => modSec(d.dataset.hizliMod)));
 $("#menu-olustur").addEventListener("click", () => adimaGit(0));
@@ -1918,22 +2029,144 @@ $("#hizli-olustur").addEventListener("click", async () => {
   const dugme = $("#hizli-olustur"), durum = $("#hizli-durum");
   D.konu = $("#hizli-konu").value.trim(); $("#konu").value = D.konu;
   if (!D.konu) { durum.textContent = "Önce videonun konusunu yaz."; $("#hizli-konu").focus(); return; }
-  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
-  D.sonProjeKlasor = null; D.islemTuru = "yeni"; // hızlı yol her zaman yeni video açar
+  if (!$("#hizli-sure").reportValidity() || !$("#hizli-sure").value) {
+    durum.textContent = "Video süresini saniye olarak gir."; $("#hizli-sure").focus(); return;
+  }
+  if (D.isId) { durum.textContent = "Bir video üretiliyor. Üretim ekranından takip edebilirsin."; adimaGit(4); return; }
   dugme.disabled = true;
-  durum.textContent = "1/2 · Kurgu hazırlanıyor…";
-  const tamam = await kurguIstegiGonder("tumu");
-  dugme.disabled = false;
-  if (!tamam) { durum.textContent = $("#kurgu-ai-durum").textContent || "Kurgu hazırlanamadı."; return; }
-  durum.textContent = "2/2 · Üretim başlıyor…";
-  adimaGit(4);
-  uretimBaslat("yeni", null, null, null);
+  durum.textContent = "Kurgu hazırlanıyor…";
+  try {
+    const taslak = await kurguIstegiGonder("tumu");
+    if (!taslak) { durum.textContent = $("#kurgu-ai-durum").textContent || "Kurgu hazırlanamadı."; return; }
+    if (taslak.saglayici === "Sablon" || taslak.anlati_uyarilari?.length ||
+        Object.keys(taslak.gorsel_uyarilar || {}).length) {
+      const not = taslak.yedek_notu || "Taslakta gözden geçirilecek sahneler var.";
+      adimaGit(2);
+      $("#kurgu-ai-durum").textContent += ` ${not} Kurguyu kontrol edip Ses ve görünüm adımına geçebilirsin.`;
+      return;
+    }
+    D.sonProjeKlasor = null; D.islemTuru = "yeni";
+    const plan = await adimaGit(4);
+    if (plan && plan === D.sonPlan && D.adim === 4 && !plan.engeller.length && !(plan.toplam_maliyet_usd > 0)) await uretimBaslat(plan.islem_turu, plan.proje_klasor, plan.yeniden_dene_sahne, plan.plan_imza);
+  } catch (err) {
+    durum.textContent = err.message;
+    bildir(err.message, true);
+  } finally { dugme.disabled = false; }
 });
 
-const ARAC_ADLARI = { blender: "Blender 3B Stüdyo", serbest: "Prompt Atölyesi", maskot: "Yeni maskot tasarla",
+const CIKTI_ANAHTARI = SAKLAMA + "-ciktilar";
+let atolyeReferans = null;
+function ciktiListesi() {
+  try { return JSON.parse(localStorage.getItem(CIKTI_ANAHTARI) || "[]"); }
+  catch { return []; }
+}
+function ciktiKaydet(tur, url, ad) {
+  if (!url || !/^\/(?:dosya|api\/dosya-dis)\//.test(url)) return;
+  const yeni = {tur, url, ad, zaman: Date.now()};
+  try { localStorage.setItem(CIKTI_ANAHTARI, JSON.stringify([yeni, ...ciktiListesi().filter(x => x.url !== url)].slice(0, 80))); }
+  catch { /* Tarayıcı depolaması kapalı olabilir. */ }
+  if (D.arac === "ciktilar") ciktiKutuphanesiCiz();
+}
+function ciktiKutuphanesiCiz() {
+  const liste = ciktiListesi();
+  $("#cikti-kutuphanesi").innerHTML = liste.length ? liste.map((s, i) => `<article class="ic-kutu">
+    <strong>${esc(s.ad)}</strong><p class="not">${esc(({gorsel:"Görsel", video:"Klip", anlatim:"Anlatım", muzik:"Fon müziği", proje:"Video projesi"})[s.tur])} · ${esc(new Date(s.zaman).toLocaleString("tr-TR"))}</p>
+    <div class="satir"><button class="dugme" type="button" data-cikti-onizle="${i}">Önizle</button>
+    <a class="dugme" href="${esc(s.url)}" download="${esc(s.ad)}">İndir</a>
+    ${s.tur === "gorsel" || s.tur === "video" || s.tur === "muzik" ? `<button class="dugme" data-cikti-aktar="${i}">${s.tur === "gorsel" ? "Klipte kullan" : s.tur === "muzik" ? "Projeye ekle" : "Seçili sahneye ekle"}</button>` : ""}</div>
+  </article>`).join("") : '<p class="not">Tamamlanan dosyalar burada görünecek.</p>';
+}
+function atolyeReferansCiz() {
+  $("#serbest-referans").hidden = $("#serbest-tur").value !== "video";
+  $("#serbest-referans-durum").textContent = atolyeReferans ? `İlk kare hazır: ${atolyeReferans.ad}` : "İsteğe bağlı. Boş bırakırsan ilk kareyi seçtiğin model çizer.";
+  $("#serbest-referans-kaldir").hidden = !atolyeReferans;
+  const resim = $("#serbest-referans-resim");
+  resim.hidden = !atolyeReferans?.url;
+  if (atolyeReferans?.url) resim.src = atolyeReferans.url;
+  else resim.removeAttribute("src");
+}
+async function dosyaAktar(dosya, uc, ad) {
+  const form = new FormData();
+  form.append("dosya", dosya, ad);
+  return api(uc, form);
+}
+async function ciktiAktar(s) {
+  if (!s) return;
+  const sahne = D.sahneler[D.secili];
+  if (s.tur === "video" && (!sahne || D.mod === "maskot" || sahne.koru)) {
+    throw new Error("Video veya karma modda düzenlenebilir bir sahne seç.");
+  }
+  if (s.tur === "video" && sahne.klip && !confirm("Seçili sahnenin mevcut klibi değiştirilsin mi?")) return;
+  const yanit = await fetch(s.url);
+  if (!yanit.ok) throw new Error("Çıktı dosyası bulunamadı.");
+  const dosya = await yanit.blob();
+  if (s.tur === "gorsel") {
+    const r = await dosyaAktar(dosya, "/api/ilk-kare-yukle", s.ad);
+    atolyeReferans = {...r, ad: s.ad};
+    atolyeAc("serbest", "video"); atolyeReferansCiz();
+    $("#serbest-ik-edit").value = "";
+    $("#serbest-hr-edit").value = "Natural motion in the scene, steady camera.";
+    $("#serbest-duzenle-alan").hidden = false;
+    $("#serbest-hr-edit").focus();
+  } else if (s.tur === "video") {
+    const r = await dosyaAktar(dosya, "/api/klip-yukle", s.ad);
+    if (D.sahneler[D.secili] !== sahne || sahne.koru) throw new Error("Seçili sahne değişti. Klip eklenmedi.");
+    sahne.klip = r.yol; kaydet(); adimaGit(2);
+  } else if (s.tur === "muzik") {
+    const r = await dosyaAktar(dosya, "/api/yukle", s.ad);
+    D.muzik = {tur:"dosya", yol:r.yol, ornek:r.url}; kaydet(); adimaGit(3);
+  }
+}
+async function ciktiAktarDugmesi(btn, cikti) {
+  btn.disabled = true;
+  try { await ciktiAktar(cikti); }
+  catch (err) { bildir(err.message, true); }
+  finally { btn.disabled = false; }
+}
+$("#cikti-kutuphanesi").addEventListener("click", e => {
+  const sec = e.target.closest("[data-cikti-onizle]");
+  if (sec) {
+    const cikti = ciktiListesi()[Number(sec.dataset.ciktiOnizle)];
+    if (!cikti || !/^\/(?:dosya|api\/dosya-dis)\//.test(cikti.url)) return;
+    const kutu = $("#cikti-canli");
+    const baslik = document.createElement("h3");
+    baslik.textContent = cikti.ad;
+    const eleman = document.createElement(cikti.tur === "gorsel" ? "img" :
+      ["muzik", "anlatim"].includes(cikti.tur) ? "audio" : "video");
+    eleman.src = cikti.url;
+    if (eleman.tagName === "IMG") eleman.alt = cikti.ad;
+    else { eleman.controls = true; eleman.preload = "metadata"; eleman.playsInline = true; }
+    kutu.replaceChildren(baslik, eleman);
+    kutu.hidden = false;
+    kutu.scrollIntoView({block:"nearest"});
+    return;
+  }
+  const btn = e.target.closest("[data-cikti-aktar]");
+  if (btn) ciktiAktarDugmesi(btn, ciktiListesi()[Number(btn.dataset.ciktiAktar)]);
+});
+$("#serbest-referans-dosya").addEventListener("change", async e => {
+  const input = e.target, dosya = input.files[0];
+  if (!dosya) return;
+  input.disabled = true;
+  try { atolyeReferans = {...await dosyaAktar(dosya, "/api/ilk-kare-yukle", dosya.name), ad:dosya.name}; atolyeReferansCiz(); }
+  catch (err) { bildir(err.message, true); }
+  finally { input.disabled = false; input.value = ""; }
+});
+$("#serbest-referans-kaldir").addEventListener("click", () => { atolyeReferans = null; atolyeReferansCiz(); });
+
+const ARAC_ADLARI = { ciktilar:"Çıktı kütüphanesi", ses: "Ses Atölyesi", blender: "Blender 3B Stüdyo", serbest: "Prompt Atölyesi", maskot: "Yeni maskot tasarla",
   toplu: "Toplu üretim", shorts: "Uzun videodan Shorts", marka: "Marka kiti" };
 function aracCiz() {
   $$("[data-arac-panel]").forEach((p) => (p.hidden = p.dataset.aracPanel !== D.arac));
+  if (D.arac === "ciktilar") ciktiKutuphanesiCiz();
+  if (D.arac === "serbest") atolyeReferansCiz();
+  if (D.arac === "ses") {
+    const sec = $("#atolye-ses-sec"), onceki = sec.value || D.ses;
+    const sesler = (D.bilgi?.sesler || []).filter(s => s.etiket && !["yok", "__YOK__"].includes(s.etiket));
+    sec.replaceChildren(...sesler.map(s => new Option(s.ad || s.etiket, s.etiket)));
+    if (sesler.some(s => s.etiket === onceki)) sec.value = onceki;
+    $("#atolye-anlatim button").disabled = !sesler.length;
+  }
   if (D.arac === "toplu") topluYenile();
   if (D.arac === "marka") markaKitleriCiz();
   if (D.arac === "blender" && typeof window._blenderFormYenile === "function") window._blenderFormYenile();
@@ -1944,13 +2177,49 @@ $("#araclar-ac").addEventListener("click", () => {
   $("#araclar-menu").hidden = !ac; $("#araclar-ac").setAttribute("aria-expanded", String(ac));
   if (ac) $("#araclar-menu button").focus();
 });
-$("#araclar-menu").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-arac]");
-  if (!b) return;
-  D.arac = b.dataset.arac; aracMenuKapat(); adimaGit(5);
-  const baslik = $(`[data-arac-panel="${D.arac}"] h2`);
-  baslik.tabIndex = -1; baslik.focus({ preventScroll: true }); // ekran okuyucu yeni bölümün başına gelsin
-  bildir(`${ARAC_ADLARI[D.arac]} açıldı.`);
+function atolyeAc(arac, tur) {
+  if (tur) {
+    const sec = $("#serbest-tur");
+    if (sec.value !== tur) {
+      sec.value = tur;
+      sec.dispatchEvent(new Event("change"));
+    }
+  }
+  D.arac = arac; aracMenuKapat(); adimaGit(5);
+  const baslik = $(`[data-arac-panel="${arac}"] h2`);
+  if (baslik) { baslik.tabIndex = -1; baslik.focus({ preventScroll: true }); }
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-atolye-ac], #araclar-menu [data-arac]");
+  if (b) atolyeAc(b.dataset.atolyeAc || b.dataset.arac, b.dataset.atolyeTur);
+});
+function atolyeSesSonucu(tur, adres) {
+  const kutu = $(`#atolye-${tur}-sonuc`);
+  kutu.querySelector("audio").src = adres;
+  kutu.querySelector("a").href = adres;
+  kutu.hidden = false;
+  ciktiKaydet(tur, adres, tur === "anlatim" ? "anlatim.wav" : "fon-muzigi.wav");
+}
+$("#atolye-anlatim").addEventListener("submit", async e => {
+  e.preventDefault();
+  const btn = e.submitter, durum = $("#atolye-anlatim-durum");
+  btn.disabled = true; durum.textContent = "Anlatım üretiliyor…";
+  try {
+    const cevap = await api("/api/sahne-prova", {
+      ses: $("#atolye-ses-sec").value, metin: $("#atolye-metin").value.trim(), hizli: false, telaffuz: false,
+    });
+    const is = cevap.hazir ? null : await isBekle(cevap.id);
+    if (is && is.durum !== "bitti") throw new Error(is.hata || "Anlatım tamamlanamadı.");
+    atolyeSesSonucu("anlatim", (cevap.sonuc || is.sonuc).ses_url);
+    durum.textContent = "Anlatım hazır.";
+  } catch (err) { durum.textContent = err.message; }
+  finally { btn.disabled = false; }
+});
+$("#atolye-muzik").addEventListener("submit", async e => {
+  e.preventDefault();
+  const sonuc = await uzunIs(e.submitter, $("#atolye-muzik-durum"), "/api/muzik-uret",
+    {tarif: $("#atolye-muzik-tarif").value.trim()}, "Fon müziği üretiliyor…");
+  if (sonuc?.ornek) atolyeSesSonucu("muzik", sonuc.ornek);
 });
 $("#araclar-menu").addEventListener("keydown", (e) => {
   const d = $$("#araclar-menu button"), i = d.indexOf(document.activeElement);
@@ -1996,7 +2265,7 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
 
   if (D.bilgi.surum !== BEKLENEN_SURUM) {
     const u = $("#surum-uyari");
-    u.textContent = `Açık panel sunucusu eski sürümde (${D.bilgi.surum || "eski"}). Yeni özellikleri kullanmak için aktif üretim yoksa Maskot Studio.exe'yi açıp sunucuyu güncelle.`;
+    u.textContent = `Açık panel sunucusu eski sürümde (${D.bilgi.surum || "eski"}). Yeni özellikleri kullanmak için aktif üretim yoksa Başlat.bat veya Maskot Studio.exe ile paneli yeniden aç.`;
     u.hidden = false;
   }
 
@@ -2030,8 +2299,7 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
     maskotIsId = localStorage.getItem(SAKLAMA + "-maskot-is");
   } catch { /* yok say */ }
 
-  $("#detay-modu").checked = !!detay;
-  document.body.classList.toggle("detayli", !!detay);
+  detayCiz(!!detay);
   cizMaskotlar(); modCiz(); llmSecicileriDoldur(); faz3Hazirla();
   adimaGit(0);
 
@@ -2529,7 +2797,7 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
   let gorunumSayac = null, gorunumSira = 0;
   function gorunumCanliYenile() {
     const ifr = $("#gorunum-kare");
-    if (!ifr || !D.sahneler?.length) return;
+    if (!ifr || D.adim !== 3) return;
     const oran = D.enBoy || "9:16";
     const stil = D.altyaziStil || "kutu";
     const baslik = $("#gc-ozet-baslik");
@@ -2538,22 +2806,25 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
     const s = D.sahneler[D.secili] || D.sahneler[0];
     const sira = ++gorunumSira;
     clearTimeout(gorunumSayac);
+    if (!s) { ifr.srcdoc = ""; return; }
     gorunumSayac = setTimeout(async () => {
       try {
         const html = await api("/api/kare", { mod: D.mod === "serbest" ? "maskot" : D.mod, maskot: D.maskot, sahne: s, gorunum: gorunum() });
-        if (sira === gorunumSira) {
+        if (sira === gorunumSira && D.adim === 3) {
           ifr.srcdoc = html;
           setTimeout(kareOlcekle, 40);
         }
-      } catch { /* sessiz */ }
+      } catch {
+        if (sira === gorunumSira && D.adim === 3) ifr.srcdoc = "<p>Önizleme yüklenemedi.</p>";
+      }
     }, 180);
   }
+  document.addEventListener("gorunum-acildi", gorunumCanliYenile);
   ["#en-boy", "#altyazi-stil", "#altyazi-konum", "#altyazi-boyut", "#maskot-konum", "#marka-yazi"].forEach((sel) => {
     $(sel)?.addEventListener("change", gorunumCanliYenile);
     $(sel)?.addEventListener("input", gorunumCanliYenile);
   });
   document.addEventListener("click", (e) => {
-    if (e.target.closest(".tema, [data-adim='3'], [data-git='3']")) setTimeout(gorunumCanliYenile, 80);
     const markaCip = e.target.closest("[data-ornek-marka]");
     if (markaCip && $("#marka-yazi")) {
       D.markaYazi = markaCip.dataset.ornekMarka;
@@ -2635,14 +2906,14 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
     const hrAlan = $("#serbest-hr-alan");
     if (tur === "gorsel") {
       sel.innerHTML = `<option value="flux">FLUX.2 klein 4B (Hızlı, 8 GB VRAM)</option>
-        <option value="longcat" class="detay">LongCat-Image-Dev (Yüksek ayrıntı)</option>`;
+        <option value="longcat">LongCat-Image-Dev (Yüksek ayrıntı)</option>`;
       if (ikAlan) ikAlan.hidden = true;
       if (hrAlan) hrAlan.hidden = true;
     } else {
       const md = D.bilgi?.motor_durumlari || {};
       const yerel = [["wan", "Wan 2.2 TI2V-5B (Sinematik yerel · Apache-2.0)"], ["ltx", "LTX-Video 2B (Hızlı yerel · ⚠ lisans kısıtlı)"], ["framepack", "FramePack (Akıcı yerel · ⚠ lisans kısıtlı)"]];
       const bulut = Object.entries(md).filter(([, v]) => v?.bulut).map(([k, v]) => [k, `${v.ad} (~$${Number(v.maliyet_sn_usd || 0).toFixed(2)}/sn)`]);
-      sel.innerHTML = `<optgroup label="Yerel Motorlar (Ücretsiz)">${yerel.map(([k, v]) => `<option value="${k}"${detaySinif(k)}>${esc(v)}</option>`).join("")}</optgroup>`
+      sel.innerHTML = `<optgroup label="Yerel Motorlar (Ücretsiz)">${yerel.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</optgroup>`
         + (bulut.length ? `<optgroup label="Bulut Video API">${bulut.map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</optgroup>` : "");
       if (ikAlan) ikAlan.hidden = false;
       if (hrAlan) hrAlan.hidden = false;
@@ -2706,7 +2977,7 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
           <label class="alan"><span class="etiket">Adım sayısı (8-35)</span><input type="number" id="serbest-wan-adim" min="8" max="35" step="1" value="12"></label>
           <label class="alan"><span class="etiket">CFG / Rehber (1-12)</span><input type="number" id="serbest-wan-rehber" min="1" max="12" step="0.5" value="5.0"></label>
           <label class="alan"><span class="etiket">FPS</span><select id="serbest-wan-fps"><option value="24" selected>24 fps</option><option value="16">16 fps</option></select></label>
-          <label class="alan"><span class="etiket">Offload</span><select id="serbest-wan-offload"><option value="group" selected>Blok bazlı (8 GB)</option><option value="model">Model bazlı (12+ GB)</option></select></label>
+          <label class="alan"><span class="etiket">Offload</span><select id="serbest-wan-offload"><option value="auto" selected>Otomatik (donanıma göre)</option><option value="group">Blok bazlı (8 GB)</option><option value="model">Model bazlı (12+ GB)</option></select></label>
           <label class="alan"><span class="etiket">Tohum / Seed (-1 rastgele)</span><input type="number" id="serbest-wan-tohum" min="-1" max="2147483647" step="1" value="-1"></label>
         </div>`;
     } else if (md[m]?.bulut) {
@@ -2722,7 +2993,13 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
       kap.innerHTML = "";
     }
   }
-  $("#serbest-tur")?.addEventListener("change", () => { serbestMotorlariDoldur(); serbestFpGorunumGuncelle(); });
+  $("#serbest-tur")?.addEventListener("change", () => {
+    $("#serbest-atolye-baslik").textContent = $("#serbest-tur").value === "gorsel" ? "Görsel Atölyesi" : "Klip Atölyesi";
+    $("#serbest-duzenle-alan").hidden = true;
+    $("#serbest-sonuc").hidden = true;
+    atolyeReferansCiz();
+    serbestMotorlariDoldur(); serbestFpGorunumGuncelle();
+  });
   $("#serbest-motor")?.addEventListener("change", () => {
     const m = $("#serbest-motor")?.value || "";
     const bulutMu = Boolean(D.bilgi?.motor_durumlari?.[m]?.bulut);
@@ -2867,6 +3144,7 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
     try {
       const { id } = await api("/api/serbest-uret", {
         tur: $("#serbest-tur").value,
+        referans: $("#serbest-tur").value === "video" ? atolyeReferans?.yol : null,
         motor: $("#serbest-motor").value,
         ilk_kare_motor: $("#serbest-ilkkare-motor").value,
         en_boy: $("#serbest-enboy").value,
@@ -2888,7 +3166,7 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
         wan_adim: Number($("#serbest-wan-adim")?.value || 12),
         wan_rehber: Number($("#serbest-wan-rehber")?.value || 5.0),
         wan_fps: Number($("#serbest-wan-fps")?.value || 24),
-        wan_offload: $("#serbest-wan-offload")?.value || "group",
+        wan_offload: $("#serbest-wan-offload")?.value || "auto",
         wan_tohum: Number($("#serbest-wan-tohum")?.value ?? -1),
         ik_adim: $("#serbest-ik-adim") ? Number($("#serbest-ik-adim").value) : undefined,
         ik_rehber: $("#serbest-ik-rehber") ? Number($("#serbest-ik-rehber").value) : undefined,
@@ -2911,8 +3189,14 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
            <div class="satir"><a class="dugme ana" href="${esc(s.url)}" download="${esc(s.ad)}">MP4 indir</a>
            ${s.ilk_kare_url ? `<button type="button" class="dugme" data-buyut="${esc(s.ilk_kare_url)}">İlk kareyi büyük gör</button>` : ""}
            <span class="not">${esc(s.yol)}</span></div>`;
+      ciktiKaydet(s.tur, s.url, s.ad);
+      const aktar = document.createElement("button");
+      aktar.className = "dugme";
+      aktar.textContent = s.tur === "gorsel" ? "İlk kare olarak kullan" : "Seçili sahneye ekle";
+      aktar.addEventListener("click", () => ciktiAktarDugmesi(aktar, s));
+      sonucEl.append(aktar);
       sonucEl.hidden = false;
-      bildir("Prompt Atölyesi çıktın hazır!");
+      bildir("Atölye çıktısı hazır.");
     } catch (err) {
       durum.textContent = err.message;
       bildir(err.message, true);

@@ -30,7 +30,7 @@ class TestMaskotluAnlatim(unittest.TestCase):
         sayfa = anlatim.html_yaz(sahneler, [(0, 2), (2, 2), (4, 2)], [], 6, False)
         siniflar = re.findall(r'<div class="(maskot[^"]*)"', sayfa)
         self.assertEqual(siniflar, ["maskot", "maskot devam", "maskot devam poz-degisti"])
-        self.assertEqual(sayfa.count('class="onceki" src="assets/selam.png" alt="" data-start="4.000"'), 1)
+        self.assertEqual(sayfa.count('class="onceki" src="assets/selam_seffaf.png" alt="" data-start="4.000"'), 1)
         # Son sahne dışındakiler kartı kısa bir çıkışla bırakır; ilk karede kart görünür kalır
         self.assertEqual(sayfa.count('class="clip sahne cikis"'), 2)
         self.assertIn("--son:1.78s", sayfa)

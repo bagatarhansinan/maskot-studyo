@@ -6,17 +6,21 @@
 
 ## İlk videomu nasıl oluştururum? (En kısa yol)
 
-1. Depoyu indir ve klasöre çıkar.
-2. **`Maskot Studio.exe`** dosyasına çift tıkla. İlk açılışta **`Kurulum.bat`** kendiliğinden başlar ve iki seçenek sunar:
-   - **Tam kurulum** (NVIDIA ekran kartı): Python 3.13, Node.js, VoxCPM2 seslendirme, Faster-Whisper altyazı.
-   - **Hafif kurulum** (`Kurulum.bat -Bulut`, ekran kartı yoksa otomatik): işlemci (CPU) PyTorch, VoxCPM indirilmez, ses Gemini ile bulutta (`GEMINI_API_KEY` gerekir), altyazı işlemcide.
-3. Sonraki açılışlarda yine **`Maskot Studio.exe`**: paneli [http://127.0.0.1:7860/](http://127.0.0.1:7860/) adresinde açar.
+1. Windows'ta ZIP'in tamamını yazılabilir bir klasöre çıkar. İlk kurulum için internet bağlantısı ve tam kurulum için yaklaşık 20 GB boş disk alanı gerekir. Python 3.13 veya Node.js eksikse kurucu bunları WinGet ile yükler. WinGet bulunamazsa Microsoft Store'dan **App Installer**'ı kurup tekrar dene.
+2. **`Baslat.bat`** dosyasına çift tıkla. Klasörde `Maskot Studio.exe` varsa başlatıcı onu açar. İlk kurulumda iki seçenek sunulur:
+   - **Tam kurulum** (CUDA destekli NVIDIA ekran kartı) yerel VoxCPM2 seslendirme ve Faster-Whisper altyazıyı kurar. Ek görsel ve video modellerini Ayarlar'dan indirebilirsin.
+   - **Hafif kurulum** ekran kartı gerektirmez ve Faster-Whisper altyazıyı işlemcide çalıştırır. Varsayılan Gemini seslendirmesi için Ayarlar'da Gemini API anahtarını (`GEMINI_API_KEY`) gir. Kurucu `nvidia-smi.exe` komutunu bulamazsa otomatik olarak hafif kuruluma geçer.
+3. Kurulum tamamlanınca panel tarayıcıda açılır. Tarayıcı açılmazsa [http://127.0.0.1:7860/](http://127.0.0.1:7860/) adresini aç. Sonraki açılışlarda yine **`Baslat.bat`** veya varsa **`Maskot Studio.exe`** kullan. Başlatıcı penceresini paneli kullanırken açık tut.
 4. **1. Üretim türü:** Ek model indirmeden hemen denemek için **Maskotlu anlatım** veya Blender kuruluysa **Blender ile üret (ana karakter)** seç.
 5. **2. Kurgu:** Konu yaz (veya **Örnek kurguyu yükle** tıkla), sahneleri gözden geçir.
 6. **3. Ses ve görünüm:** Anlatıcı sesi ve tema seç; istersen **Seçili sahneyi prova et** ile sesi ve altyazıyı üretim öncesi dinle.
 7. **4. Üret:** Sunucu planını gör ve **Videoyu üret** düğmesine bas. Çıktılar `cikti/` altında ayrı proje klasörüne kaydedilir.
 
-> Gemini veya Claude API anahtarı **zorunlu değildir**; yalnızca konudan otomatik senaryo taslağı üretmek istersen isteğe bağlı kullanılır.
+> Tam kurulumda örnek kurgu ve yerel seslendirmeyle ilk videonu API anahtarı olmadan oluşturabilirsin. Gemini veya Claude ile otomatik senaryo taslağı üretmek için seçtiğin sağlayıcının anahtarı gerekir.
+
+## Tek başına görsel, klip ve ses üret
+
+Ana ekrandaki **Görsel oluştur**, **Klip oluştur** ve **Ses oluştur** girişleri ayrı bir video projesi gerektirmez. Görsel atölyesi bir PNG, klip atölyesi MP4, ses atölyesi anlatım veya fon müziği üretir. Motorların kurulum durumu için **Ayarlar → Motorlar** ekranını aç. Teknik seçenekleri üst menüden **Ayrıntılı ayarlar** ile göster.
 
 ## Üretim Yolları ve Gereksinimler
 
@@ -56,7 +60,9 @@ Ayrıntı ve kaynaklar: `docs/gelistirme_raporlari/2_video_motoru.md`.
 <details>
 <summary>Elle kurulum ve sorun giderme</summary>
 
-Python 3.13 ve Node.js kuruluysa PowerShell’i proje klasöründe aç:
+Kaynak pakette `Baslat.bat` ile başlatılan ilk kurulum yarıda kalırsa başlatıcıyı tekrar açıp aynı kurulum türünü seç. Mevcut bir kurulumda panel açılmazsa `Kurulum.bat` dosyasını açıp kullandığın kurulum türünü yeniden seçebilirsin.
+
+Tam kurulumu elle yapmak için Python 3.13 ve Node.js kuruluysa PowerShell’i proje klasöründe aç:
 
 ```powershell
 py -3.13 -m venv tts\.venv
@@ -71,7 +77,7 @@ Temel seslendirme ve altyazı modellerini indir:
 .\tts\.venv\Scripts\hf.exe download deepdml/faster-whisper-large-v3-turbo-ct2
 ```
 
-Kurulumu değiştirmeden denetlemek için PowerShell’de `.\Kurulum.bat -Kontrol` çalıştır.
+Kurulumu değiştirmeden denetlemek için PowerShell’de tam kurulumda `.\Kurulum.bat -Kontrol`, hafif kurulumda `.\Kurulum.bat -Kontrol -Bulut` çalıştır.
 
 </details>
 

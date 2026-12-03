@@ -1,3 +1,5 @@
+import tempfile
+from pathlib import Path
 import unittest
 from io import BytesIO
 
@@ -22,8 +24,12 @@ class TestUretimModlari(unittest.TestCase):
     def test_yuklenen_klipte_motorlar_cagrilmaz(self):
         komutlar = []
         sahne = {"klip": "blender.mp4"}
-        anlatim.sahne_kliplerini_hazirla([sahne], [(0, 2)], "assets", "Konu", calistirici=komutlar.append,
-                                         klip_bilgisi=lambda _: {"sure_sn": .5})
+        def calistir(komut):
+            komutlar.append(komut)
+            Path(komut[-1]).write_bytes(b"test klibi")
+        with tempfile.TemporaryDirectory() as assets:
+            anlatim.sahne_kliplerini_hazirla([sahne], [(0, 2)], assets, "Konu", calistirici=calistir,
+                                             klip_bilgisi=lambda _: {"sure_sn": .5, "video_var": True})
         self.assertEqual(len(komutlar), 1)
         self.assertIn("blender.mp4", komutlar[0])
         self.assertIn("-an", komutlar[0])

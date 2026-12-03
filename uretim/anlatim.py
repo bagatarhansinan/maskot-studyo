@@ -62,6 +62,30 @@ def _parmak_izi(veri):
     return hashlib.sha256(ham).hexdigest()[:20]
 
 
+def _dosya_surumu(yol):
+    try:
+        bilgi = os.stat(yol) if yol else None
+    except FileNotFoundError:
+        return None
+    return [bilgi.st_size, bilgi.st_mtime_ns] if bilgi else None
+
+
+def _altyazi_zamanlarini_al(anlatim, metin, onbellek, zamanlayici):
+    """Aynı ses ve metinle yeniden montajda Whisper zamanlarını tekrar kullan."""
+    ozet = hashlib.sha256()
+    with open(anlatim, "rb") as f:
+        for blok in iter(lambda: f.read(1024 * 1024), b""):
+            ozet.update(blok)
+    fp = _parmak_izi({"surum": 1, "ses": ozet.hexdigest(), "metin": metin})
+    kayit = onbellek.get("altyazi") or {}
+    if kayit.get("fp") == fp and kayit.get("kelimeler"):
+        return kayit["kelimeler"], True
+    kelimeler = hizala(zamanlayici(anlatim), metin)
+    if kelimeler:
+        onbellek["altyazi"] = {"fp": fp, "kelimeler": kelimeler}
+    return kelimeler, False
+
+
 def _onbellek_oku(klasor):
     yol = os.path.join(klasor, "onbellek.json")
     if os.path.isfile(yol):
@@ -476,7 +500,7 @@ def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_
         if mod == "video":
             govde.append(arka)
             continue
-        poz_src = sahne.get("_maskot_src") or f"assets/{poz}{'_seffaf' if mod == 'karma' else ''}.png"
+        poz_src = sahne.get("_maskot_src") or f"assets/{poz}_seffaf.png"
         isik = '<div class="clip sahne-isik" aria-hidden="true"></div>' if mod == "karma" and klip else ""
         # Maskot çerçevesi yalnız ilk sahnede girer; sonraki sahnelerde yerinde kalır, poz değişimi yumuşak geçer
         # (önceki poz üstte söner, yenisi hafif ezilip yerine oturur). Kart, sahne bitmeden kısa bir çıkışla ayrılır.
@@ -606,7 +630,7 @@ def calistir(cmd, **kw):
 
 def _hazirla(senaryo, klasor):
     """Senaryoyu doğrular, pozları assets/ altına kopyalar, HyperFrames proje dosyalarını yazar."""
-    sahneler = senaryo["sahneler"]
+    sahneler = [dict(sahne) for sahne in senaryo["sahneler"]]
     assert sahneler and all(s.get("metin", "").strip() for s in sahneler), "Her sahnenin metni olmalı"
     for s in sahneler:
         s["metin"] = " ".join(s["metin"].split())
@@ -620,11 +644,8 @@ def _hazirla(senaryo, klasor):
             poz = os.path.join(maskot, ad + ".png")
             if not os.path.isfile(poz):
                 raise FileNotFoundError(f"Poz yok: {poz}")
-            if mod == "karma":
-                with open(os.path.join(varlik, ad + "_seffaf.png"), "wb") as f:
-                    f.write(maskot_katmani(poz))
-            else:
-                shutil.copy2(poz, varlik)
+            with open(os.path.join(varlik, ad + "_seffaf.png"), "wb") as f:
+                f.write(maskot_katmani(poz))
     for ad, icerik in (("meta.json", {"id": "anlatim", "name": "anlatim"}),
                        ("hyperframes.json", {"paths": {"assets": "assets"}})):
         with open(os.path.join(klasor, ad), "w", encoding="utf-8") as f:
@@ -635,14 +656,11 @@ def _hazirla(senaryo, klasor):
 def klip_parmak_izi_detay(sahne, sure, mod, varsayilan_motor="wan", *, en_boy="9:16", hiz_modu="dengeli"):
     """Klip önbelleği için hem parmak izi hem de insan-okunur karşılaştırma detayını döndürür."""
     cozum = sahne_kaynak_coz(sahne, mod, varsayilan_motor)
-    klip_mtime = 0
-    if cozum["klip"] and os.path.isfile(cozum["klip"]):
-        klip_mtime = int(os.path.getmtime(cozum["klip"]))
     detay = {
         "kaynak": cozum["kaynak"],
         "motor": cozum["motor"],
         "klip": cozum["klip"],
-        "klip_mtime": klip_mtime,
+        "klip_mtime": 0,  # Dosyasız sahnelerin mevcut önbellek anahtarını korur.
         "en_boy": en_boy or "9:16",
         "hiz_modu": hiz_modu or "dengeli",
         "ilk_kare": sahne.get("ilk_kare", ""),
@@ -666,6 +684,10 @@ def klip_parmak_izi_detay(sahne, sure, mod, varsayilan_motor="wan", *, en_boy="9
         },
         "sure": round(float(sure), 2) if sure is not None else None,
     }
+    if cozum["klip"]:
+        detay["klip_surumu"] = _dosya_surumu(cozum["klip"])
+    if sahne.get("ilk_kare_dosya"):
+        detay["ilk_kare_surumu"] = _dosya_surumu(sahne["ilk_kare_dosya"])
     if cozum["motor"] == "blender":
         detay["dudak"] = sahne.get("metin", "")  # ağız senkronu metne/sese bağlı
     return _parmak_izi(detay), detay
@@ -685,9 +707,9 @@ def _degisim_gerekcesi(eski, yeni):
         return "En/boy oranı değişti"
     if eski.get("hiz_modu") != yeni.get("hiz_modu"):
         return "Hız modu değişti"
-    if eski.get("klip") != yeni.get("klip") or eski.get("klip_mtime") != yeni.get("klip_mtime"):
+    if eski.get("klip") != yeni.get("klip") or eski.get("klip_surumu") != yeni.get("klip_surumu"):
         return "Kaynak MP4 değişti"
-    if eski.get("ilk_kare_dosya") != yeni.get("ilk_kare_dosya") or eski.get("ilk_kare_motor") != yeni.get("ilk_kare_motor"):
+    if any(eski.get(k) != yeni.get(k) for k in ("ilk_kare_dosya", "ilk_kare_surumu", "ilk_kare_motor")):
         return "İlk kare kaynağı değişti"
     if eski.get("blender_kamera") != yeni.get("blender_kamera"):
         return "Blender kamerası değişti"
@@ -792,7 +814,7 @@ def _wan_isi(sa, hiz_modu, resim, istem, kaynak, en_boy="9:16"):
         "rehber": float(sa.get("wan_rehber") if sa.get("wan_rehber") is not None else 5.0),
         "fps": int(sa.get("wan_fps") or 24),
         "tohum": int(sa.get("wan_tohum") if sa.get("wan_tohum") is not None else -1),
-        "offload": "model" if sa.get("wan_offload") == "model" else "group",
+        "offload": sa.get("wan_offload") if sa.get("wan_offload") in ("model", "group") else "auto",
     }
     if sa.get("wan_turbo"):
         is_["turbo"] = True
@@ -939,8 +961,8 @@ def _nvenc_var_mi():
 
 def _video_kodek_bayraklari():
     if _nvenc_var_mi():
-        return ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", "21", "-pix_fmt", "yuv420p"]
-    return ["-c:v", "libx264", "-preset", "veryfast", "-g", "30", "-pix_fmt", "yuv420p"]
+        return ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0", "-pix_fmt", "yuv420p"]
+    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "30", "-pix_fmt", "yuv420p"]
 
 
 def sahne_kliplerini_hazirla(
@@ -962,7 +984,7 @@ def sahne_kliplerini_hazirla(
     """Sessiz sahne kliplerini anlatım süresine uydurur; tek klip_karari mekanizmasıyla önbelleği yönetir."""
     calis = calistirici or calistir
     moduller = os.path.join(KOK, "uretim")
-    onbellek_klip = (onbellek or {}).setdefault("klip", {})
+    onbellek_klip = onbellek.setdefault("klip", {}) if onbellek is not None else {}
     oran = EN_BOY_ORANLARI.get(en_boy, EN_BOY_ORANLARI["9:16"])
     hedef_w, hedef_h = oran["genislik"], oran["yukseklik"]
 
@@ -1162,9 +1184,13 @@ def sahne_kliplerini_hazirla(
         dolgu = max(0, sure - klip_suresi * yavaslatma) + .1
         kamera = ""
         if dolgu > .2:
-            kamera = (f",zoompan=z='1+0.07*min(on/{max(1, round(sure * 30))},1)'"
+            hareket_kare = round(klip_suresi * yavaslatma * 30)
+            dolgu_kare = max(1, round(dolgu * 30))
+            kamera = (f",zoompan=z='1+0.07*min(max(on-{hareket_kare},0)/{dolgu_kare},1)'"
                       f":x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={hedef_w}x{hedef_h}:fps=30")
         gecici_klip = hedef_klip + (".tmp.webm" if seffaf_blender else ".tmp.mp4")
+        if os.path.isfile(gecici_klip):
+            os.remove(gecici_klip)
         if seffaf_blender:
             # Şeffaf arka planlı 512x512 WebM (alfa kanalı korunur, arka plan kutusu yoktur)
             vf_str = (f"setpts={yavaslatma:.6f}*(PTS-STARTPTS),"
@@ -1179,22 +1205,31 @@ def sahne_kliplerini_hazirla(
                 "-deadline", "realtime", "-cpu-used", "4", "-auto-alt-ref", "0", gecici_klip,
             ])
         else:
-            kodek = _video_kodek_bayraklari() if calistirici is None else ["-c:v", "libx264", "-preset", "veryfast", "-g", "30", "-pix_fmt", "yuv420p"]
+            kodek = _video_kodek_bayraklari() if calistirici is None else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-g", "30", "-pix_fmt", "yuv420p"]
             vf_str = (f"setpts={yavaslatma:.6f}*(PTS-STARTPTS),"
-                      f"scale={hedef_w}:{hedef_h}:force_original_aspect_ratio=increase:force_divisible_by=2,crop={hedef_w}:{hedef_h},"
+                      f"scale={hedef_w}:{hedef_h}:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos,crop={hedef_w}:{hedef_h},"
                       f"setsar=1,fps=30,tpad=stop_mode=clone:stop_duration={dolgu:.3f}{kamera}")
-            calis([
+            komut = [
                 ffmpeg_yolu(), "-y", "-loglevel", "error", "-protocol_whitelist", "file", "-i", kaynak,
-                "-t", f"{sure:.3f}", "-map", "0:v:0", "-an",
-                "-vf", vf_str,
-                *kodek, gecici_klip,
-            ])
-        if os.path.isfile(gecici_klip):
-            dogrulama = klip_bilgisi(gecici_klip)
-            if not dogrulama.get("video_var") or not dogrulama.get("sure_sn"):
-                os.remove(gecici_klip)
-                raise RuntimeError(f"{i+1}. sahnenin üretilen klibi doğrulanamadı.")
-            os.replace(gecici_klip, hedef_klip)
+                "-t", f"{sure:.3f}", "-map", "0:v:0", "-an", "-vf", vf_str,
+            ]
+            try:
+                calis([*komut, *kodek, gecici_klip])
+            except RuntimeError as err:
+                if "h264_nvenc" not in kodek or not re.search(
+                    r"nvenc|encoder|cuda|driver", str(err), re.IGNORECASE
+                ):
+                    raise
+                print("Donanımlı video kodlama başarısız. Bu klip işlemciyle kodlanıyor.", flush=True)
+                calis([*komut, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                       "-g", "30", "-pix_fmt", "yuv420p", gecici_klip])
+        if not os.path.isfile(gecici_klip):
+            raise RuntimeError(f"{i+1}. sahnenin klibi oluşturulmadı.")
+        dogrulama = klip_bilgisi(gecici_klip)
+        if not dogrulama.get("video_var") or not dogrulama.get("sure_sn"):
+            os.remove(gecici_klip)
+            raise RuntimeError(f"{i+1}. sahnenin üretilen klibi doğrulanamadı.")
+        os.replace(gecici_klip, hedef_klip)
         sahne["_klip"] = f"assets/{ad}"
         sahne["_klip_motor"] = cozum["motor"] or "mp4"
         if onbellek is not None:
@@ -1219,12 +1254,14 @@ def _hf(klasor, *argumanlar):
 
 def onizleme(senaryo, klasor, sahne_sn=3.0):
     """Ses ve müzik üretmeden hızlı taslak: her sahnenin oturmuş halinden bir kare, tek resimde ızgara (~1 dk)."""
-    sahneler, varlik = _hazirla(senaryo, klasor)
+    proje = os.path.join(klasor, "onizleme")
+    sahneler, varlik = _hazirla(senaryo, proje)
     for i, s in enumerate(sahneler):
         istem = s.get("kart", {}).get("istem", "")
         if s.get("kart", {}).get("tur") == "gorsel" and os.path.isfile(istem):
-            shutil.copy2(istem, os.path.join(varlik, f"gorsel_{i}.png"))
-            s["_gorsel"] = f"assets/gorsel_{i}.png"
+            ad = f"gorsel_{i}.png"
+            shutil.copy2(istem, os.path.join(varlik, ad))
+            s["_gorsel"] = f"assets/{ad}"
     zamanlar = [(i * sahne_sn, sahne_sn) for i in range(len(sahneler))]
     if senaryo.get("mod", "maskot") != "maskot":
         sahne_kliplerini_hazirla(
@@ -1240,11 +1277,11 @@ def onizleme(senaryo, klasor, sahne_sn=3.0):
     sure = len(sahneler) * sahne_sn
     calistir([ffmpeg_yolu(), "-y", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono",
               "-t", f"{sure}", os.path.join(varlik, "anlatim.wav")])
-    with open(os.path.join(klasor, "index.html"), "w", encoding="utf-8") as f:
+    with open(os.path.join(proje, "index.html"), "w", encoding="utf-8") as f:
         f.write(html_yaz(sahneler, zamanlar, kelimeler, sure, False, senaryo))
-    cikti = os.path.join(klasor, "kareler")
+    cikti = os.path.abspath(os.path.join(klasor, "kareler"))
     anlar = ",".join(f"{bas + uz * 0.8:.2f}" for bas, uz in zamanlar)
-    _hf(klasor, "snapshot", "--at", anlar, "--no-end", "--output", cikti)
+    _hf(proje, "snapshot", "--at", anlar, "--no-end", "--output", cikti)
     sayfa = os.path.join(cikti, "contact-sheet.jpg")
     if not os.path.isfile(sayfa):
         raise RuntimeError(f"Önizleme resmi oluşmadı: {cikti}")
@@ -1265,6 +1302,8 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
         hedef = os.path.join(varlik, f"gorsel_{i}.png")
         fp = _parmak_izi({"istem": kart["istem"]})
         if os.path.isfile(kart["istem"]):
+            if onbellek.get("gorsel", {}).pop(str(i), None) is not None:
+                _onbellek_kaydet(klasor, onbellek)
             shutil.copy2(kart["istem"], hedef)
         elif onbellek.get("gorsel", {}).get(str(i)) == fp and os.path.isfile(hedef) and os.path.getsize(hedef) > 1024:
             print(f"0/4 Görsel kartı {i + 1}: önbellekten kullanılıyor", flush=True)
@@ -1272,8 +1311,14 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
             _durum_yaz("asama", asama="gorsel_kart", sahne=i + 1, toplam=len(sahneler), motor="flux",
                        aciklama=f"{i + 1}. sahnenin görsel kartı çiziliyor (FLUX)")
             print(f"0/4 Görsel kartı {i + 1} (FLUX)...", flush=True)
-            calistir([TTS_PY, os.path.join(KOK, "uretim", "gorsel.py"), "--istem", kart["istem"], "--cikti", hedef,
+            gecici = hedef + ".tmp.png"
+            if os.path.isfile(gecici):
+                os.remove(gecici)
+            calistir([TTS_PY, os.path.join(KOK, "uretim", "gorsel.py"), "--istem", kart["istem"], "--cikti", gecici,
                       "--genislik", "1024", "--yukseklik", "768"])
+            if not os.path.isfile(gecici) or os.path.getsize(gecici) <= 1024:
+                raise RuntimeError(f"{i+1}. sahnenin görsel kartı oluşturulmadı veya eksik.")
+            os.replace(gecici, hedef)
             onbellek.setdefault("gorsel", {})[str(i)] = fp
             _onbellek_kaydet(klasor, onbellek)
             _durum_yaz("asama_sonuc", asama="gorsel_kart", durum="tamamlandi", sahne=i + 1, motor="flux")
@@ -1407,6 +1452,7 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
     _durum_yaz("asama", asama="altyazi", sahne=len(sahneler), toplam=len(sahneler), motor="whisper",
                aciklama="Altyazı zamanlaması hazırlanıyor")
     print("2/4 Altyazı zamanları...", flush=True)
+    altyazi_onbellekten = False
     if sessiz_mod:
         kelimeler = []
         for (bas, uz), s in zip(zamanlar, sahneler):
@@ -1415,7 +1461,11 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
             kelimeler += [(w, bas + k * adim, bas + (k + 1) * adim) for k, w in enumerate(sozler)]
     else:
         from uretim.montaj import kelime_zamanlari
-        kelimeler = hizala(kelime_zamanlari(anlatim), " ".join(s["metin"] for s in sahneler))
+        kelimeler, altyazi_onbellekten = _altyazi_zamanlarini_al(
+            anlatim, " ".join(s["metin"] for s in sahneler), onbellek, kelime_zamanlari
+        )
+        if not altyazi_onbellekten:
+            _onbellek_kaydet(klasor, onbellek)
     sahne_kelime_sayilari = [len(s["metin"].split()) for s in sahneler]
     altyazi_gruplari = altyazi_grupla(
         kelimeler,
@@ -1423,7 +1473,9 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
         altyazi_boyut=int(senaryo.get("altyazi_boyut", 52)),
     )
     altyazi_srt_yaz(altyazi_gruplari, os.path.join(klasor, "altyazi.srt"))
-    _durum_yaz("asama_sonuc", asama="altyazi", durum="tamamlandi", motor="whisper")
+    _durum_yaz("asama_sonuc", asama="altyazi",
+               durum="onbellek" if altyazi_onbellekten else "tamamlandi",
+               motor=None if sessiz_mod else "whisper")
 
     # 3) Müzik (opsiyonel — muzik_seviye == 0 ise müzik eklenmez)
     muzik_seviye = float(senaryo["muzik_seviye"]) if senaryo.get("muzik_seviye") is not None else 0.10
@@ -1433,8 +1485,10 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
         # Süre 5 sn'lik basamağa yuvarlanır: tek sahnenin sesi yenilenince ACE-Step baştan çalışmaz.
         muzik_hedef = muzik_ham_yolu(varlik)
         muzik_uz = muzik_basamagi(sure)
+        muzik_kaynak = os.path.join(KOK, senaryo["muzik"]) if senaryo.get("muzik") else None
         muzik_fp = _parmak_izi({
             "muzik": senaryo.get("muzik") or "",
+            **({"kaynak_surumu": _dosya_surumu(muzik_kaynak)} if muzik_kaynak else {}),
             "muzik_tarifi": senaryo.get("muzik_tarifi") or "",
             "sure": muzik_uz,
         })
@@ -1446,7 +1500,7 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
                        aciklama="Fon müziği hazırlanıyor")
             muzik_tmp = muzik_hedef + ".tmp.wav"
             calistir([ffmpeg_yolu(), "-y", "-loglevel", "error", "-stream_loop", "-1", "-i",
-                      os.path.join(KOK, senaryo["muzik"]), "-t", str(muzik_uz), muzik_tmp])
+                      muzik_kaynak, "-t", str(muzik_uz), muzik_tmp])
             os.replace(muzik_tmp, muzik_hedef)
             onbellek["muzik"] = {"fp": muzik_fp}
             _onbellek_kaydet(klasor, onbellek)
@@ -1471,8 +1525,9 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
         muzik_ham = muzik_ham_yolu(varlik)
         muzik_hedef = os.path.join(varlik, "muzik.wav")
         duck_tmp = muzik_hedef + ".duck.wav"
-        fade_out_bas = max(0.0, round(sure - 1.2, 2))
-        fade_out_uz = min(1.2, max(0.2, round(sure * 0.25, 2)))
+        fade_out_uz = min(1.2, sure * 0.25)
+        fade_out_bas = sure - fade_out_uz
+        muzik_islenmis = False
         try:
             if ducking_acik:
                 calistir([
@@ -1491,10 +1546,11 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
                 ])
             if os.path.isfile(duck_tmp) and os.path.getsize(duck_tmp) > 44:
                 os.replace(duck_tmp, muzik_hedef)
+                muzik_islenmis = True
         except Exception:
             if os.path.isfile(duck_tmp):
                 os.remove(duck_tmp)
-        if not os.path.isfile(muzik_hedef) or os.path.getmtime(muzik_hedef) < os.path.getmtime(muzik_ham):
+        if not muzik_islenmis:
             shutil.copyfile(muzik_ham, muzik_hedef)  # ducking başarısızsa işlenmemiş müzikle devam
 
     # 4) HTML + render
@@ -1508,7 +1564,12 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
     gecici_video = os.path.join(klasor, "video.tmp.mp4")
     t_montaj = time.time()
     fps = str(int(senaryo.get("fps") or 30))
+    if os.path.isfile(gecici_video):
+        os.remove(gecici_video)
     _hf(klasor, "render", "--output", gecici_video, "--fps", fps, "--quiet")
+    bilgi = video_bilgisi(gecici_video)
+    if not bilgi["video_var"] or not bilgi["sure_sn"]:
+        raise RuntimeError("Son montaj videosu doğrulanamadı.")
     os.replace(gecici_video, video)
     _durum_yaz("asama_sonuc", asama="montaj", durum="tamamlandi", motor="hyperframes")
     _durum_yaz("olcum", motor="montaj", sure_sn=round(time.time() - t_montaj, 1), sahne=len(sahneler))
@@ -1620,7 +1681,7 @@ em {{ font-style:normal; color:var(--kirmizi); }}
 
 div.maskot {{ position:absolute; {maskot_yer} border-radius:60px; overflow:hidden; border:6px solid var(--cizgi);
   box-shadow:0 14px 0 var(--cizgi); animation:zipla .5s ease-out var(--d) both; }}
-div.maskot img {{ width:100%; height:100%; object-fit:cover; scale:1.04; animation:nefes 2.6s ease-in-out calc(var(--t, 0) * -1s) 400 both; }}
+div.maskot img {{ width:100%; height:100%; object-fit:contain; scale:1.04; animation:nefes 2.6s ease-in-out calc(var(--t, 0) * -1s) 400 both; }}
 div.maskot.devam {{ animation:none; }}
 div.maskot.poz-degisti > img:first-child {{ animation:nefes 2.6s ease-in-out calc(var(--t, 0) * -1s) 400 both, poz-al .42s cubic-bezier(.3,1.4,.5,1) backwards; }}
 div.maskot .onceki {{ position:absolute; inset:0; animation:son .2s ease-out both; }}

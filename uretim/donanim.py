@@ -40,6 +40,15 @@ def sistem_ram_gb() -> float:
         return 16.0
 
 
+def wan_bellek_modu(vram_gb, istenen="auto"):
+    """Tam GPU modu için 24 GB, model aktarımı için 12 GB sınıfını hedefler."""
+    if istenen == "group" or vram_gb < 11.5:
+        return "group"
+    if istenen != "model" and vram_gb >= 23.5:
+        return "gpu"
+    return "model"
+
+
 def donanim_profili_hesapla(vram_gb: float, ram_gb: float, sm: tuple[int, int] = (8, 9), gpu_ad: str = "") -> dict:
     """VRAM, RAM ve GPU mimarisine göre motor bazlı otomatik hız profili döndürür."""
     vram = float(vram_gb or 0.0)
@@ -98,6 +107,7 @@ def donanim_profili_hesapla(vram_gb: float, ram_gb: float, sm: tuple[int, int] =
         "longcat": longcat_cfg,
         "framepack": fp_cfg,
         "flux": flux_cfg,
+        "wan": {"offload": wan_bellek_modu(vram), "use_stream": ram >= 24.0},
     }
 
 
