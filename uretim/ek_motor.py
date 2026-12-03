@@ -591,7 +591,7 @@ def motor_durumlari(hf_hub=None):
             "durum_etiket": "Üretime hazır" if not wan_eksik else "İlk indirme gerekli",
             "eksikler": wan_eksik,
             "eksik_modeller": wan_eksik,
-            "yapilacak": "" if not wan_eksik else "indir_wan.ps1 / indir.ps1 ile eksik modelleri indir.",
+            "yapilacak": "" if not wan_eksik else "Ayarlar › Motorlar ve depolama'dan eksik modeli indir.",
             "turbo_hazir": bool(turbo_ok and wan_ok),  # FastWan dönüştürücüsü; VAE/metin kodlayıcı Wan'dan
             "turbo_kat": WAN_TURBO_HIZ_KATI,
         },

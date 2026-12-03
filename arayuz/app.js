@@ -4,6 +4,9 @@
 const BEKLENEN_SURUM = "0.4.0";
 
 const YARDIM = {
+  "yedek-saglayici": ["Yedek servis", "Seçili yapay zekâ servisi hata verir ya da yanıt vermezse önce bir kez daha denenir, sonra buradaki servis kullanılır. O da olmazsa hazır şablonla bir iskelet kurulur; metinleri kendin düzenlersin."],
+  "ses-motoru": ["Anlatıcı sesi", "Yerel (VoxCPM2): bilgisayarında çalışır, ekran kartı ister, seçtiğin sesi klonlar. Gemini: Google bulutunda çalışır, ekran kartı gerekmez, GEMINI_API_KEY ister; ses klonlamaz, hazır bir Türkçe ses kullanır. Telaffuz kontrolü ikisinde de çalışır."],
+  "butce": ["Bütçe sınırı", "Bir videonun tahmini bulut video maliyeti bu tutarı aşarsa üretimden önce onay istenir. Boş bırakırsan sınır yok. Tutarlar tahmindir, gerçek fatura değildir."],
   maskot: ["Maskot nedir?", "Videonu anlatan sevimli karakter. Her sahnede ekranın altında, o sahnenin duygusuna uygun bir pozla görünür."],
   poz: ["Poz nedir?", "Maskotun o sahnedeki hâli: şaşkın, düşünen, kutlayan gibi. Kurgu adımında her sahne için ayrı poz seçersin."],
   kurgu: ["Kurgu nedir?", "Videonun planı. Her sahnede anlatıcının cümlesini, kartı, pozu ve görsel/hareket kararını seslendirmeden önce kontrol edersin."],
@@ -116,7 +119,7 @@ async function api(yol, govde, yontem) {
   try {
     c = await fetch(yol, secenek);
   } catch {
-    const err = new Error("Sunucu bağlantısı yok. Panel.bat dosyasını açık tut (http://127.0.0.1:7860) ve sayfayı yenile.");
+    const err = new Error("Sunucu bağlantısı yok. Maskot Studio.exe ile stüdyoyu başlat (http://127.0.0.1:7860) ve sayfayı yenile.");
     err.agHatasi = true;
     throw err;
   }
@@ -1711,15 +1714,24 @@ function bitisBildir(metin, basarili) {
     new Notification("Maskot Stüdyo", { body: metin });
 }
 
-async function uretimBaslat(islemTuru, projeKlasor, yenidenSahne, beklenenImza) {
+async function uretimBaslat(islemTuru, projeKlasor, yenidenSahne, beklenenImza, butceOnay = false) {
   const dugme = $("#uret");
   dugme.disabled = true;
   try {
     const govde = planGovdesi(islemTuru, projeKlasor, yenidenSahne);
     if (beklenenImza) govde.beklenen_plan_imza = beklenenImza;
+    if (butceOnay) govde.butce_onay = true;
     const { id } = await api("/api/uret", govde);
     uretimiIzle(id);
   } catch (err) {
+    if (err.status === 409 && err.veri?.butce_asimi && !butceOnay) {
+      const p = err.veri.plan;
+      if (window.confirm(`${err.message}\n\nYine de üretilsin mi? (Tahmini tutardır; bulut servisi ayrıca ücret keser.)`)) {
+        return uretimBaslat(p.islem_turu, p.proje_klasor, p.yeniden_dene_sahne, p.plan_imza, true);
+      }
+      dugme.disabled = false;
+      return;
+    }
     if (err.status === 409 && err.veri?.plan) {
       planiEkranaCiz(err.veri.plan);
       bildir(err.message, true);
@@ -1823,7 +1835,8 @@ const secilenProfil = () => $('input[name="kurulum-profil"]:checked')?.value || 
 function profilUygula() {
   const o = D.bilgi?.profil_onerileri?.[secilenProfil()];
   if (!o) return;
-  D.mod = o.mod; D.varsayilanMotor = o.motor; D.llmSaglayici = o.saglayici; D.llmModel = "";
+  D.mod = o.mod; D.varsayilanMotor = o.motor; D.llmSaglayici = o.saglayici; D.llmModel = o.llm_model || "";
+  api("/api/ayarlar", { studyo: { ses_motoru: o.ses === "gemini" ? "gemini" : "" } }).catch((err) => bildir(err.message, true));
   D.sahneler.forEach((s) => { if (!s.motorOzel && !s.klip) s.motor = D.varsayilanMotor; });
   modCiz(); llmSecicileriDoldur(); kaydet();
 }
@@ -1831,7 +1844,7 @@ function profilOzetiCiz() {
   const o = D.bilgi?.profil_onerileri?.[secilenProfil()];
   const md = D.bilgi?.motor_durumlari || {}, sg = D.bilgi?.llm_saglayicilari || {};
   if (o) $("#kurulum-profil-ozet").textContent =
-    `Bu seçimle: ${MOD_ADLARI[o.mod]} · video motoru ${md[o.motor]?.ad || o.motor} · metin yazarı ${sg[o.saglayici]?.etiket || o.saglayici}.`;
+    `Bu seçimle: ${MOD_ADLARI[o.mod]} · video motoru ${md[o.motor]?.ad || o.motor} · metin yazarı ${sg[o.saglayici]?.etiket || o.saglayici}${o.llm_model ? ` (${o.llm_model})` : ""} · anlatıcı sesi ${o.ses === "gemini" ? "Gemini (bulut)" : "yerel VoxCPM2"}.`;
 }
 async function kurulumAc() {
   const don = D.bilgi?.donanim || {};
@@ -1966,7 +1979,7 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
 
   if (D.bilgi.surum !== BEKLENEN_SURUM) {
     const u = $("#surum-uyari");
-    u.textContent = `Açık panel sunucusu eski sürümde (${D.bilgi.surum || "eski"}). Yeni özellikleri kullanmak için aktif üretim yoksa Panel.bat dosyasını çalıştırıp sunucuyu güncelle.`;
+    u.textContent = `Açık panel sunucusu eski sürümde (${D.bilgi.surum || "eski"}). Yeni özellikleri kullanmak için aktif üretim yoksa Maskot Studio.exe'yi açıp sunucuyu güncelle.`;
     u.hidden = false;
   }
 
@@ -2079,9 +2092,6 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
   // ── Ayarlar & API Anahtarları Modalı ───────────────────────────────────────────────────────────
   const BULUT_ANAHTARLAR = [
     ["FAL_KEY", "fal.ai API Key (Seedance 1.5/2, Kling, Veo 3.1, Hailuo)", "FAL_KEY"],
-    ["BYTEPLUS_API_KEY", "BytePlus ModelArk API Key (Seedance Doğrudan)", "BYTEPLUS_API_KEY"],
-    ["KLING_ACCESS_KEY", "Kling AI Access Key (Doğrudan)", "KLING_ACCESS_KEY"],
-    ["KLING_SECRET_KEY", "Kling AI Secret Key (Doğrudan)", "KLING_SECRET_KEY"],
     ["VEO_API_KEY", "Google Veo API Key (boşsa GEMINI_API_KEY kullanılır)", "VEO_API_KEY"],
   ];
 
@@ -2132,6 +2142,16 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
         `<label class="alan"><span class="etiket">${esc(et)}</span>
           <input type="text" data-env-acik="${k}" value="${esc(uc[k] || "")}" placeholder="${esc(ph)}"></label>`
       ).join("");
+      $("#ayar-yedek-saglayici").innerHTML = `<option value="">Yok (doğrudan hazır şablon)</option>`
+        + sg.map(([ad, v]) => `<option value="${esc(ad)}">${esc(v.etiket)}</option>`).join("");
+      $$("[data-studyo]", modal).forEach((el) => { el.value = st[el.dataset.studyo] || ""; });
+      $("#ayar-bulut-kapali").checked = st.bulut_kapali === "1";
+      const om = D.bilgi?.ollama_modelleri || [];
+      $("#ayar-ollama-durum").textContent = om.length
+        ? `Ollama çalışıyor · kurulu modeller: ${om.join(", ")}`
+        : "Ollama bulunamadı (kurulu değil ya da kapalı). Ücretsiz yerel yapay zekâ için ollama.com'dan kurabilirsin.";
+      const h = D.bilgi?.bu_ay_harcama || {};
+      $("#ayar-harcama").textContent = `Bu ay tahmini bulut harcaması: $${(h.tahmini_usd || 0).toFixed(2)} (${h.is_sayisi || 0} iş). Gerçek fatura değildir; fiyatlar doğrulanmamış tahmindir.`;
       if (!modal.open) modal.showModal();
       sekmeSec(sekme);
     } catch (err) {
@@ -2164,16 +2184,12 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
     const cikti = $(`[data-test-cikti="${alan}"]`, $("#modal-ayarlar"));
     const yazilan = (inp?.value || "").trim();
     const baseUrl = hedef === "Ozel" ? ($('[data-env-acik="CUSTOM_LLM_BASE_URL"]', $("#modal-ayarlar"))?.value || "").trim() : "";
-    const ikinci = alan === "KLING_ACCESS_KEY"
-      ? ($('[data-env-gizli="KLING_SECRET_KEY"]', $("#modal-ayarlar"))?.value || "").trim()
-      : (alan === "KLING_SECRET_KEY" ? ($('[data-env-gizli="KLING_ACCESS_KEY"]', $("#modal-ayarlar"))?.value || "").trim() : "");
     btn.disabled = true;
     if (cikti) { cikti.textContent = "Test ediliyor…"; cikti.className = "not anahtar-test-sonuc"; }
     try {
       const r = await api("/api/ayarlar/test", {
         saglayici: hedef,
         api_anahtari: yazilan || null,
-        ikinci_anahtar: ikinci || null,
         base_url: baseUrl || null,
       });
       if (cikti) {
@@ -2208,12 +2224,14 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
     $$("[data-env-acik]").forEach((inp) => {
       uc_noktalar[inp.dataset.envAcik] = inp.value.trim();
     });
+    const studyo = { bulut_kapali: $("#ayar-bulut-kapali").checked ? "1" : "" };
+    $$("[data-studyo]", $("#modal-ayarlar")).forEach((el) => { studyo[el.dataset.studyo] = el.value.trim(); });
     try {
-      await api("/api/ayarlar", { anahtarlar, uc_noktalar });
+      await api("/api/ayarlar", { anahtarlar, uc_noktalar, studyo });
       D.bilgi = await api("/api/bilgi");
       cizMotorlar(); llmSecicileriDoldur();
       $("#ayar-kaydet-durum").textContent = "Kaydedildi.";
-      bildir("Ayarlar ve API anahtarları kaydedildi.");
+      bildir("Ayarlar kaydedildi.");
     } catch (err) {
       $("#ayar-kaydet-durum").textContent = err.message;
     }
@@ -2342,14 +2360,62 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
             <small>${esc(b.uyum)}${b.not ? ` · ${esc(b.not)}` : ""}</small>
           </div>
           <div class="modal-satir-eylem">
+            ${b.indir_gb && b.boyut_gb < b.indir_gb * 0.9 ? `<button type="button" class="dugme kucuk" data-bilesen-indir="${esc(b.id)}">${b.kurulu ? "İndirmeye devam et" : "İndir"} (~${b.indir_gb} GB)</button>` : ""}
             ${b.silinebilir ? `<button type="button" class="dugme tehlike kucuk" data-bilesen-sil="${esc(b.id)}">Ağırlığı sil</button>` : ""}
           </div>
+          <div class="indirme-ilerleme" data-indirme-kutu="${esc(b.id)}" role="status" aria-live="polite" hidden>
+            <progress max="100" aria-label="${esc(b.ad)} indirme ilerlemesi"></progress>
+            <small class="not" data-indirme-yazi></small>
+            <button type="button" class="dugme kucuk" data-indirme-iptal>İptal</button>
+          </div>
         </div>`).join("");
+      if (indirmeIsi) indirmeIzle(indirmeIsi.id, indirmeIsi.bilesen);
     } catch (err) {
       listeEl.innerHTML = `<p class='not'>${esc(err.message)}</p>`;
     }
   }
+  let indirmeIsi = null;  // { id, bilesen } — pencere kapanıp açılsa da izlemeye devam edilir
+  async function indirmeIzle(id, bilesen) {
+    const kutu = $(`[data-indirme-kutu="${bilesen}"]`);
+    if (!kutu) return;
+    kutu.hidden = false;
+    $(`[data-bilesen-indir="${bilesen}"]`)?.setAttribute("disabled", "");
+    const yazi = $("[data-indirme-yazi]", kutu), cubuk = $("progress", kutu);
+    $("[data-indirme-iptal]", kutu).onclick = async () => {
+      if (!window.confirm("İndirme durdurulsun mu? İnen kısım silinmez; sonra kaldığı yerden devam edebilirsin.")) return;
+      try { await api(`/api/ortam/indir-iptal/${id}`, {}); } catch (err) { bildir(err.message, true); }
+    };
+    for (;;) {
+      let is_;
+      try { is_ = await api(`/api/is/${id}`); } catch (err) { yazi.textContent = err.message; break; }
+      if (is_.olculmus_yuzde != null) cubuk.value = is_.olculmus_yuzde;
+      yazi.textContent = is_.asama_aciklama || "Başlıyor…";
+      if (is_.durum !== "calisiyor") {
+        indirmeIsi = null;
+        const mesaj = is_.durum === "bitti" ? "İndirme tamamlandı." : is_.durum === "iptal" ? "İndirme durduruldu." : `İndirme yarıda kaldı: ${is_.hata || ""}`;
+        bildir(mesaj, is_.durum === "hata");
+        if (is_.durum === "bitti") { D.bilgi = await api("/api/bilgi"); cizMotorlar(); }
+        ortamiAc();
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 1500));
+      if (!document.body.contains(kutu)) break;  // liste yeniden çizildi; yeni kutu izlemeyi sürdürür
+    }
+  }
   $("#ortam-bilesen-liste")?.addEventListener("click", async (e) => {
+    const indir = e.target.closest("[data-bilesen-indir]");
+    if (indir) {
+      const bilesen = indir.dataset.bilesenIndir;
+      try {
+        const o = await api(`/api/ortam/indir/${encodeURIComponent(bilesen)}`);
+        if (!o.yer_yetiyor) return bildir(`Diskte yer yetmiyor: ~${o.kalan_gb} GB gerekli, ${o.bos_gb} GB boş.`, true);
+        if (!window.confirm(`${o.ad} indirilsin mi?\n\nİnecek: ~${o.kalan_gb} GB (diskte ${o.bos_gb} GB boş)\nDonanımın: ${o.uyum}\n\nİnternet hızına göre uzun sürebilir; bu sırada video üretebilirsin.`)) return;
+        const { id } = await api(`/api/ortam/indir/${encodeURIComponent(bilesen)}`, {});
+        indirmeIsi = { id, bilesen };
+        indirmeIzle(id, bilesen);
+      } catch (err) { bildir(err.message, true); }
+      return;
+    }
     const sil = e.target.closest("[data-bilesen-sil]");
     if (!sil) return;
     if (!window.confirm("Bu modelin diskteki ağırlık dosyaları silinsin mi? İhtiyaç olursa tekrar indirilebilir.")) return;

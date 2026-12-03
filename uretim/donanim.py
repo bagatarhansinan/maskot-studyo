@@ -222,16 +222,20 @@ def fp8_agirlik_sikistir(model, min_eleman: int = 262144):
     return sayac
 
 
-def profil_onerisi(profil: str, vram_gb: float, saglayicilar: dict, motorlar: dict | None = None) -> dict:
-    """İlk kurulum profili (Yerel / Bulut / Karma) → varsayılan üretim türü, video motoru ve yapay zekâ sağlayıcısı."""
+def profil_onerisi(profil: str, vram_gb: float, saglayicilar: dict, motorlar: dict | None = None,
+                   ollama_modelleri: list | None = None) -> dict:
+    """İlk kurulum profili (Yerel / Bulut / Karma) → varsayılan üretim türü, video motoru, yapay zekâ ve ses."""
     yerel_motor = "wan" if (vram_gb or 0) >= 7 else "blender"
     yerel_mod = "karma" if yerel_motor == "wan" else "maskot"
     bulut_llm = next((ad for ad, s in (saglayicilar or {}).items()
                       if s.get("hazir") and s.get("anahtar_gerekli") and not s.get("yerel")), None)
     bulut_motor = next((k for k, m in (motorlar or {}).items() if m.get("bulut") and m.get("uretime_hazir")), None)
+    ollama_model = (ollama_modelleri or [None])[0]  # kurulu Ollama varsa ilk modeli, yoksa sağlayıcının varsayılanı
     if profil == "Yerel":
-        return {"mod": yerel_mod, "motor": yerel_motor, "saglayici": "Ollama"}
+        return {"mod": yerel_mod, "motor": yerel_motor, "saglayici": "Ollama", "llm_model": ollama_model or "", "ses": "voxcpm"}
     if profil == "Bulut":
         return {"mod": "karma" if bulut_motor else yerel_mod, "motor": bulut_motor or yerel_motor,
-                "saglayici": bulut_llm or "Gemini"}
-    return {"mod": yerel_mod, "motor": yerel_motor, "saglayici": bulut_llm or "Ollama"}
+                "saglayici": bulut_llm or "Gemini", "llm_model": "", "ses": "gemini"}
+    if not bulut_llm and ollama_model:
+        return {"mod": yerel_mod, "motor": yerel_motor, "saglayici": "Ollama", "llm_model": ollama_model, "ses": "voxcpm"}
+    return {"mod": yerel_mod, "motor": yerel_motor, "saglayici": bulut_llm or "Ollama", "llm_model": "", "ses": "voxcpm"}

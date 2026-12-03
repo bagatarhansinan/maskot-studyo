@@ -1,14 +1,16 @@
 # Maskot Stüdyo
 
-**Türkçe YouTube Shorts ve dikey videolar için yerel yapay zekâ stüdyosu.** Bir konu ve hedef süre yaz, sahnelerini düzenle, sesini prova et ve 1080×1920 MP4 + SRT altyazı + hazır YouTube/Shorts başlık/açıklama paketi al. Seslendirme, altyazı hizalama ve montaj tamamen kendi Windows bilgisayarında çalışır.
+**Türkçe YouTube Shorts ve dikey videolar için yerel yapay zekâ stüdyosu.** Bir konu ve hedef süre yaz, sahnelerini düzenle, sesini prova et ve 1080×1920 MP4 + SRT altyazı + hazır YouTube/Shorts başlık/açıklama paketi al. Seslendirme, altyazı hizalama ve montaj kendi Windows bilgisayarında çalışır; ekran kartın yoksa ses (Gemini) ve video bulutta üretilebilir.
 
 ![Maskot Stüdyo karma video örneği. Arıların görüntüsü üzerinde bir bilgi kartı, Türkçe altyazı ve şeffaf maskot görünüyor.](docs/karma-video.png)
 
 ## İlk videomu nasıl oluştururum? (En kısa yol)
 
 1. Depoyu indir ve klasöre çıkar.
-2. **`Kurulum.bat`** dosyasına çift tıkla (Python 3.13, Node.js, VoxCPM2 seslendirme ve Faster-Whisper altyazı modellerini kurar).
-3. **`Panel.bat`** ile paneli aç: [http://127.0.0.1:7860/](http://127.0.0.1:7860/).
+2. **`Maskot Studio.exe`** dosyasına çift tıkla. İlk açılışta **`Kurulum.bat`** kendiliğinden başlar ve iki seçenek sunar:
+   - **Tam kurulum** (NVIDIA ekran kartı): Python 3.13, Node.js, VoxCPM2 seslendirme, Faster-Whisper altyazı.
+   - **Hafif kurulum** (`Kurulum.bat -Bulut`, ekran kartı yoksa otomatik): işlemci (CPU) PyTorch, VoxCPM indirilmez, ses Gemini ile bulutta (`GEMINI_API_KEY` gerekir), altyazı işlemcide.
+3. Sonraki açılışlarda yine **`Maskot Studio.exe`**: paneli [http://127.0.0.1:7860/](http://127.0.0.1:7860/) adresinde açar.
 4. **1. Üretim türü:** Ek model indirmeden hemen denemek için **Maskotlu anlatım** veya Blender kuruluysa **Blender ile üret (ana karakter)** seç.
 5. **2. Kurgu:** Konu yaz (veya **Örnek kurguyu yükle** tıkla), sahneleri gözden geçir.
 6. **3. Ses ve görünüm:** Anlatıcı sesi ve tema seç; istersen **Seçili sahneyi prova et** ile sesi ve altyazıyı üretim öncesi dinle.
@@ -23,10 +25,10 @@
 | **Maskotlu anlatım** | 2B maskot pozları, animasyonlu bilgi kartları, seslendirme ve kelime vurgulu altyazı | Yalnız temel kurulum (~20 GB disk) | Gerçek üretimle doğrulandı |
 | **Hazır 3B Blender maskotu** | Uygulamanın yerleşik 3B robot kedi stüdyosunu seçilen poz, hareket, ışık (`isik_yonu`, `isik_degisimi`, `neon_studyo`) ve kamerayla şeffaf WebM olarak render eder | Blender 4.2+ (`~1 GB` disk, FLUX/Wan gerekmez) | Blender 5.3 ile saf + karma + çok sahneli gerçek üretim doğrulandı |
 | **Kullanıcı MP4 klibi** | Kendi MP4 dosyanı (veya kendi özel `.blend` projenden Blender'da dışa aktardığın MP4'ü) sahneye arka plan olarak ekler | Ek model indirmez | Gerçek montaj ve önbellek doğrulandı |
-| **Wan 2.2** (önerilen, **Apache-2.0**) | İlk kareyi FLUX.2 veya LongCat ile çizer, Wan 2.2 TI2V-5B ile sinematik hareketlendirir | ~40 GB disk (`FLUX.2-klein-4B` + `indir_wan.ps1`), 8 GB VRAM | Varsayılan video motoru; gerçek üretimle doğrulandı (8 GB laptopta sahne başına ~3 dk hızlı 480p, ~8 dk dengeli 720p) |
+| **Wan 2.2** (önerilen, **Apache-2.0**) | İlk kareyi FLUX.2 veya LongCat ile çizer, Wan 2.2 TI2V-5B ile sinematik hareketlendirir | ~47 GB disk (FLUX.2 + Wan, Ayarlar › Motorlar'dan indirilir), 8 GB VRAM | Varsayılan video motoru; gerçek üretimle doğrulandı (8 GB laptopta sahne başına ~3 dk hızlı 480p, ~8 dk dengeli 720p) |
 | **LTX-Video 2B** ⚠ *Ticari kullanım lisansı kısıtlı* | İlk kareyi FLUX.2 veya LongCat ile çizer, LTX-Video 2B (8 adım) ile hızlı hareketlendirir | ~15 GB disk (`LTX-Kurulum.bat` + `FLUX.2-klein-4B`), 8 GB VRAM | Ayar paneli ve üretim hattı doğrulandı |
 | **FramePack I2V** ⚠ *Ticari kullanım lisansı kısıtlı* | İlk kareyi HunyuanVideo tabanlı FramePack + FP8 + TeaCache ile 30 fps akıcı hareketlendirir | ~30 GB disk (`FramePack.bat`), 8 GB VRAM | Tam ayar paneli ve üretim hattı doğrulandı |
-| **Bulut Video API** | Seedance 2.0/2.5 (fal.ai / BytePlus), Kling AI, Google Veo 3.1, Hailuo 02 ile 1080p klip üretir | İlgili API anahtarı (Ayarlar'dan girilir), yerel VRAM gerekmez | Maliyet hesabı ve I2V/T2V hattı entegre |
+| **Bulut Video API** | Seedance 1.5 Pro / 2, Kling 2.1, Veo 3.1, Hailuo 02 (fal.ai) ve Google Veo (doğrudan) ile klip üretir | İlgili API anahtarı (Ayarlar'dan girilir). Klip bulutta üretilir; seslendirme için ya yerel VoxCPM2 (NVIDIA ekran kartı) ya da Gemini sesi (bulut) gerekir | Yalnız sahte yanıtlarla test edildi; bütçe sınırı ve görev sürdürme var |
 | **Prompt Atölyesi** | Tek Türkçe fikri LLM ile motora özel optimize edip doğrudan görsel (PNG) veya video (MP4) üretir | Seçili görsel/video motoru veya Bulut API | Canlı arayüz ve doğrulama hazır |
 
 ### Model lisansları (ticari kullanım)
@@ -76,9 +78,7 @@ Kurulumu değiştirmeden denetlemek için PowerShell’de `.\Kurulum.bat -Kontro
 ### İsteğe bağlı eklentiler
 
 - **Gemini / Claude senaryo asistanı:** `.env.example` dosyasını `.env` olarak kopyala, `GEMINI_API_KEY` veya `ANTHROPIC_API_KEY` gir ve paneli yeniden başlat.
-- **FLUX.2 klein 4B (görsel ve yeni maskot):** `.\tts\.venv\Scripts\hf.exe download black-forest-labs/FLUX.2-klein-4B --exclude flux-2-klein-4b.safetensors`
-- **Wan 2.2:** `.\indir_wan.ps1`
-- **Wan Turbo (isteğe bağlı, ~10 GB):** `.\tts\.venv\Scripts\hf.exe download FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers` — inince Video motoru kutusunda "Turbo" seçeneği görünür
+- **Model ağırlıkları (FLUX.2 klein ~15 GB, Wan 2.2 ~32 GB, Wan Turbo ~10 GB, ACE-Step ~9 GB):** panelde **Ayarlar › Motorlar ve depolama › İndir**. İndirmeden önce boyut, boş disk ve donanıma uygunluk gösterilir; ilerleme GB/yüzde olarak görünür, iptal edilebilir ve kaldığı yerden sürer. Wan Turbo inince Video motoru kutusunda "Turbo" seçeneği görünür.
 - **LTX-Video 2B:** `LTX-Kurulum.bat`
 - **Fon müziği (ACE-Step 1.5):** Kendi ses dosyanı yükleyebilir veya ACE-Step 1.5 ortamını `music_gen/ACE-Step-1.5/.venv` altına kurabilirsin.
 

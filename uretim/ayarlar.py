@@ -25,9 +25,6 @@ GIZLI_ANAHTARLAR = (
     "NVIDIA_API_KEY",
     "CUSTOM_LLM_API_KEY",
     "FAL_KEY",
-    "BYTEPLUS_API_KEY",
-    "KLING_ACCESS_KEY",
-    "KLING_SECRET_KEY",
     "VEO_API_KEY",
     "HF_TOKEN",
 )
@@ -55,6 +52,10 @@ VARSAYILAN_STUDYO_AYAR = {
     "en_boy": "9:16",
     "altyazi_stil": "kutu",
     "guncelleme_repo": "",
+    "ses_motoru": "",        # "" / "voxcpm" = yerel VoxCPM2, "gemini" = Gemini TTS (bulut)
+    "yedek_saglayici": "",   # birincil yapay zekâ çökerse denenecek sağlayıcı ("" = doğrudan şablon)
+    "butce_ust_usd": "",     # tek üretimin tahmini bulut maliyet üst sınırı ("" = sınır yok)
+    "bulut_kapali": "",      # "1" = hiçbir bulut video/ses isteği gönderilmez
 }
 
 _GECERLI_ANAHTAR_RE = re.compile(r"^[A-Z0-9_]{2,64}$")

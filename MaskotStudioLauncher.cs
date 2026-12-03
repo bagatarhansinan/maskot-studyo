@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -59,6 +59,7 @@ static class MaskotStudioLauncher
             }
             return 0;
         }
+        catch (KurulumBasladi) { return 0; }
         catch (Exception error)
         {
             if (!checkOnly)
@@ -130,8 +131,17 @@ static class MaskotStudioLauncher
         string root = AppDomain.CurrentDomain.BaseDirectory;
         string python = Path.Combine(root, @"tts\.venv\Scripts\python.exe");
         string app = Path.Combine(root, "uygulama.py");
-        if (!File.Exists(python) || !File.Exists(app))
-            throw new InvalidOperationException("Stüdyo dosyaları veya Python ortamı eksik. EXE'yi Panel.bat ile aynı proje klasöründen aç.");
+        string kurulum = Path.Combine(root, "Kurulum.bat");
+        if (!File.Exists(app))
+            throw new InvalidOperationException("Stüdyo dosyaları eksik. EXE'yi uygulama.py ile aynı proje klasöründen aç.");
+        if (!File.Exists(python))
+        {
+            // İlk açılış: Python ortamı yok → görünür pencerede kurulum (bitince paneli kendisi açar)
+            if (!File.Exists(kurulum))
+                throw new InvalidOperationException("Python ortamı ve Kurulum.bat bulunamadı.");
+            Process.Start(new ProcessStartInfo(kurulum) { WorkingDirectory = root, UseShellExecute = true });
+            throw new KurulumBasladi();
+        }
 
         using (var server = Process.Start(new ProcessStartInfo(python, "-B -u \"" + app + "\"")
         {
@@ -148,7 +158,9 @@ static class MaskotStudioLauncher
                 Thread.Sleep(350);
             }
             if (PanelReady(expectedVersion)) return;
-            throw new InvalidOperationException("Panel açılamadı. Ayrıntılı hata mesajı için proje klasöründeki Panel.bat dosyasını aç.");
+            throw new InvalidOperationException("Panel açılamadı. Ayrıntılı hata mesajı için proje klasöründeki Kurulum.bat dosyasını aç.");
         }
     }
 }
+
+class KurulumBasladi : Exception { }

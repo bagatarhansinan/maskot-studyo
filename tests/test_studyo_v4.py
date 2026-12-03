@@ -49,12 +49,12 @@ class TestStudyoV4(unittest.TestCase):
         self.assertFalse(durumlar["Ollama"]["anahtar_gerekli"])
 
     def test_3_bulut_motorlar_jwt_ve_maliyet_plani(self):
-        for bm in ("fal_seedance2", "fal_seedance25", "byteplus_seedance", "fal_kling", "kling_direct", "fal_veo3", "veo_direct", "fal_hailuo"):
+        for bm in ("fal_seedance2", "fal_seedance25", "fal_kling", "fal_veo3", "veo_direct", "fal_hailuo"):
             self.assertTrue(bulut_motor.bulut_motor_mu(bm))
             self.assertGreater(bulut_motor.tahmini_maliyet_usd(bm, 5.0), 0.0)
 
-        jwt_token = bulut_motor._kling_jwt("test_ak", "test_sk")
-        self.assertEqual(len(jwt_token.split(".")), 3)
+        self.assertFalse(bulut_motor.bulut_motor_mu("kling_direct"))
+        self.assertFalse(bulut_motor.bulut_motor_mu("byteplus_seedance"))
 
         # /api/plan bulut maliyeti hesaplamalı
         bilgi = self.client.get("/api/bilgi").json()

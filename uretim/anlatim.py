@@ -1267,7 +1267,7 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
             json.dump(onayli_harita, f, ensure_ascii=False)
 
         _durum_yaz("asama", asama="ses", sahne=1, toplam=len(sahneler), motor="voxcpm",
-                   aciklama="Anlatıcı sesi hazırlanıyor (VoxCPM2)")
+                   aciklama="Anlatıcı sesi hazırlanıyor")
         print("1/4 Seslendirme...", flush=True)
         t_ses = time.time()
         hiz_modu = senaryo.get("hiz_modu", "dengeli")
@@ -1291,7 +1291,7 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
         _onbellek_kaydet(klasor, onbellek)
         ses_durum = "onbellek" if len(onayli_harita) == len(sahneler) else "tamamlandi"
         _durum_yaz("asama_sonuc", asama="ses", durum=ses_durum, motor="voxcpm")
-        if len(onayli_harita) < len(sahneler):
+        if len(onayli_harita) < len(sahneler) and bilgi.get("motor", "voxcpm") == "voxcpm":  # bulut sesi yerel ölçümü bozmasın
             _durum_yaz("olcum", motor="voxcpm", sure_sn=round(time.time() - t_ses, 1), sahne=len(sahneler))
 
         zamanlar, t = [], 0.0

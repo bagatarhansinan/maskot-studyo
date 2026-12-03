@@ -1,18 +1,18 @@
-"""Bulut video motoru adaptörleri (fal.ai, BytePlus ModelArk, Kling AI doğrudan, Google Veo doğrudan).
+"""Bulut video motoru adaptörleri (fal.ai, Google Veo doğrudan).
 
 Harici pip paketi gerektirmez (yalnız Python stdlib: urllib, hmac, hashlib, base64, json).
 API anahtarları `uretim.ayarlar.anahtar_oku` üzerinden `.env` dosyasından okunur; loglara asla yazılmaz.
 """
 import base64
 import hashlib
-import hmac
 import json
 import os
 import time
 import urllib.error
 import urllib.request
 
-from uretim.ayarlar import anahtar_oku
+from uretim.ayarlar import anahtar_oku, studyo_ayar_oku
+from uretim.ortak import KOK
 
 BULUT_MOTORLAR = {
     "fal_seedance2": {
@@ -26,6 +26,7 @@ BULUT_MOTORLAR = {
         "anahtarlar": ("FAL_KEY",),
         "fal_i2v": "fal-ai/bytedance/seedance/v1.5/pro/image-to-video",
         "fal_t2v": "fal-ai/bytedance/seedance/v1.5/pro/text-to-video",
+        "dogrulama_tarihi": None,  # fiyat resmi sayfadan doğrulanınca YYYY-AA-GG yaz
         "maliyet_sn_usd": 0.12,
     },
     "fal_seedance25": {
@@ -39,18 +40,8 @@ BULUT_MOTORLAR = {
         "anahtarlar": ("FAL_KEY",),
         "fal_i2v": "fal-ai/bytedance/seedance/v2/image-to-video",
         "fal_t2v": "fal-ai/bytedance/seedance/v2/text-to-video",
+        "dogrulama_tarihi": None,  # fiyat resmi sayfadan doğrulanınca YYYY-AA-GG yaz
         "maliyet_sn_usd": 0.30,
-    },
-    "byteplus_seedance": {
-        "ad": "Seedance (BytePlus Doğrudan)",
-        "kisa": "BytePlus ModelArk doğrudan Seedance API",
-        "aciklama": "ByteDance'in resmi BytePlus ModelArk API'si üzerinden aracısız en düşük maliyetli Seedance video üretimi.",
-        "gereksinimler": "Bulut API: BYTEPLUS_API_KEY gerekli · Yerel VRAM gerekmez",
-        "gorsel_gerekli": False,
-        "bulut": True,
-        "saglayici": "byteplus",
-        "anahtarlar": ("BYTEPLUS_API_KEY",),
-        "maliyet_sn_usd": 0.08,
     },
     "fal_kling": {
         "ad": "Kling AI (fal.ai)",
@@ -63,18 +54,8 @@ BULUT_MOTORLAR = {
         "anahtarlar": ("FAL_KEY",),
         "fal_i2v": "fal-ai/kling-video/v2.1/standard/image-to-video",
         "fal_t2v": "fal-ai/kling-video/v2.1/standard/text-to-video",
+        "dogrulama_tarihi": None,  # fiyat resmi sayfadan doğrulanınca YYYY-AA-GG yaz
         "maliyet_sn_usd": 0.07,
-    },
-    "kling_direct": {
-        "ad": "Kling AI (Doğrudan)",
-        "kisa": "Kling AI resmi API (Access + Secret Key)",
-        "aciklama": "Kling AI resmi API'sine doğrudan JWT ile bağlanarak video üretir.",
-        "gereksinimler": "Bulut API: KLING_ACCESS_KEY + KLING_SECRET_KEY gerekli",
-        "gorsel_gerekli": False,
-        "bulut": True,
-        "saglayici": "kling_direct",
-        "anahtarlar": ("KLING_ACCESS_KEY", "KLING_SECRET_KEY"),
-        "maliyet_sn_usd": 0.06,
     },
     "fal_veo3": {
         "ad": "Google Veo 3.1 (fal.ai)",
@@ -87,6 +68,7 @@ BULUT_MOTORLAR = {
         "anahtarlar": ("FAL_KEY",),
         "fal_i2v": "fal-ai/veo3.1/fast/image-to-video",
         "fal_t2v": "fal-ai/veo3.1/fast",
+        "dogrulama_tarihi": None,  # fiyat resmi sayfadan doğrulanınca YYYY-AA-GG yaz
         "maliyet_sn_usd": 0.15,
     },
     "veo_direct": {
@@ -99,6 +81,7 @@ BULUT_MOTORLAR = {
         "saglayici": "veo_direct",
         "anahtarlar": ("VEO_API_KEY",),
         "yedek_anahtar": "GEMINI_API_KEY",
+        "dogrulama_tarihi": None,  # fiyat resmi sayfadan doğrulanınca YYYY-AA-GG yaz
         "maliyet_sn_usd": 0.15,
     },
     "fal_hailuo": {
@@ -112,6 +95,7 @@ BULUT_MOTORLAR = {
         "anahtarlar": ("FAL_KEY",),
         "fal_i2v": "fal-ai/minimax/hailuo-02/standard/image-to-video",
         "fal_t2v": "fal-ai/minimax/hailuo-02/standard/text-to-video",
+        "dogrulama_tarihi": None,  # fiyat resmi sayfadan doğrulanınca YYYY-AA-GG yaz
         "maliyet_sn_usd": 0.05,
     },
 }
@@ -145,22 +129,43 @@ def tahmini_maliyet_usd(motor: str, sure_sn: float = 5.0) -> float:
     return round(bilgi["maliyet_sn_usd"] * sn, 3)
 
 
+GOREV_DOSYA = ".bulut_gorev.json"
+HARCAMA_YOL = os.path.join(KOK, "cikti", ".harcama.json")
+DENEME = 3
+_bekle = time.sleep  # testler sahte saatle değiştirir
+
+
 def _http_json(url: str, *, method: str = "GET", headers: dict | None = None, body: dict | None = None, timeout: int = 60) -> dict:
+    """JSON isteği; 429 ve (yalnız GET'te) 5xx / bağlantı hatasında üstel beklemeyle en çok 3 deneme.
+
+    POST 5xx'te tekrarlanmaz: görev sağlayıcıda oluşmuş olabilir, iki kez ücret ödenmesin.
+    """
     data = json.dumps(body).encode("utf-8") if body is not None else None
     hdrs = {"User-Agent": "MaskotStudio/0.4", **(headers or {})}
     if data is not None and "Content-Type" not in hdrs:
         hdrs["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as err:
-        detay = ""
+    for deneme in range(DENEME):
+        son = deneme == DENEME - 1
+        req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
         try:
-            detay = err.read().decode("utf-8", errors="ignore")[:300]
-        except Exception:
-            pass
-        raise RuntimeError(f"Bulut API hatası ({err.code}): {detay}")
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as err:
+            gecici = err.code == 429 or (err.code >= 500 and method == "GET")
+            if gecici and not son:
+                _bekle(2 ** deneme * 2)
+                continue
+            detay = ""
+            try:
+                detay = err.read().decode("utf-8", errors="ignore")[:300]
+            except Exception:
+                pass
+            raise RuntimeError(f"Bulut API hatası ({err.code}): {detay}")
+        except (urllib.error.URLError, TimeoutError) as err:
+            if method == "GET" and not son:
+                _bekle(2 ** deneme * 2)
+                continue
+            raise RuntimeError(f"Bulut sağlayıcısına ulaşılamadı: {getattr(err, 'reason', err)}")
 
 
 def _dosya_indir(url: str, hedef: str, headers: dict | None = None) -> str:
@@ -174,24 +179,73 @@ def _dosya_indir(url: str, hedef: str, headers: dict | None = None) -> str:
     return hedef
 
 
-def _gorsel_data_uri(yol: str) -> str:
+def _gorsel_mime(yol: str) -> str:
     ext = os.path.splitext(yol)[1].lower().lstrip(".")
-    mime = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp"}.get(ext, "image/png")
+    return {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp"}.get(ext, "image/png")
+
+
+def _gorsel_data_uri(yol: str) -> str:
     with open(yol, "rb") as f:
         b64 = base64.b64encode(f.read()).decode("ascii")
-    return f"data:{mime};base64,{b64}"
+    return f"data:{_gorsel_mime(yol)};base64,{b64}"
 
 
-def _kling_jwt(access_key: str, secret_key: str) -> str:
-    """Harici paket olmadan Kling AI için HS256 JWT üretir."""
-    def _b64u(raw: bytes) -> str:
-        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+def _gorev_kayitlari(hedef: str) -> tuple[str, dict]:
+    yol = os.path.join(os.path.dirname(os.path.abspath(hedef)), GOREV_DOSYA)
+    try:
+        with open(yol, encoding="utf-8") as f:
+            veri = json.load(f)
+        return yol, veri if isinstance(veri, dict) else {}
+    except (OSError, ValueError):
+        return yol, {}
 
-    now = int(time.time())
-    header = _b64u(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode("utf-8"))
-    payload = _b64u(json.dumps({"iss": access_key, "exp": now + 1800, "nbf": now - 5}, separators=(",", ":")).encode("utf-8"))
-    imza = hmac.new(secret_key.encode("utf-8"), f"{header}.{payload}".encode("ascii"), hashlib.sha256).digest()
-    return f"{header}.{payload}.{_b64u(imza)}"
+
+def _gorev_yaz(hedef: str, kayit: dict | None) -> None:
+    yol, veri = _gorev_kayitlari(hedef)
+    ad = os.path.basename(hedef)
+    if kayit is None:
+        veri.pop(ad, None)
+    else:
+        veri[ad] = kayit
+    os.makedirs(os.path.dirname(yol), exist_ok=True)
+    if not veri:
+        if os.path.isfile(yol):
+            os.remove(yol)
+        return
+    with open(yol + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(veri, f, ensure_ascii=False, indent=2)
+    os.replace(yol + ".tmp", yol)
+
+
+def _gorev_bekle(hedef: str, imza: str, gonder, sorgula, *, aralik: float = 3.0, zaman_asimi: float = 420, log_cb=None) -> str:
+    """Ortak gönder → bekle → indir iskeleti.
+
+    gonder() -> dict (JSON'a yazılabilir görev bilgisi). sorgula(gorev) -> ("bitti", url, basliklar) |
+    ("hata", mesaj, None) | ("bekle", None, None). Görev, sahne klasöründeki .bulut_gorev.json'a yazılır;
+    aynı istem/ayarla yeniden başlarsa ödenmiş görev yeniden gönderilmez, kaldığı yerden sorgulanır.
+    """
+    _, kayitlar = _gorev_kayitlari(hedef)
+    eski = kayitlar.get(os.path.basename(hedef))
+    if eski and eski.get("imza") == imza:
+        gorev = eski["gorev"]
+        if log_cb:
+            log_cb("Önceki bulut görevi bulundu, kaldığı yerden sorgulanıyor…")
+    else:
+        gorev = gonder()
+        _gorev_yaz(hedef, {"imza": imza, "gorev": gorev, "zaman": time.time()})
+    son_zaman = time.time() + zaman_asimi
+    while time.time() < son_zaman:
+        durum, deger, basliklar = sorgula(gorev)
+        if durum == "bitti":
+            _dosya_indir(deger, hedef, headers=basliklar)
+            _gorev_yaz(hedef, None)
+            return hedef
+        if durum == "hata":
+            _gorev_yaz(hedef, None)
+            raise RuntimeError(deger)
+        _bekle(aralik)
+    # Görev kaydı bilerek silinmez: sağlayıcıda sürüyor olabilir, sonraki denemede sorgulanır
+    raise RuntimeError("Bulut görevi zaman aşımına uğradı. Yeniden başlatınca aynı görev sorgulanır (yeniden ücret alınmaz).")
 
 
 def _fal_uret(bilgi: dict, istem: str, hedef: str, *, gorsel_yol: str | None = None, sure_sn: float = 5.0, en_boy: str = "9:16", log_cb=None) -> str:
@@ -199,116 +253,40 @@ def _fal_uret(bilgi: dict, istem: str, hedef: str, *, gorsel_yol: str | None = N
     if not anahtar:
         raise RuntimeError("FAL_KEY kayıtlı değil (Ayarlar > API Anahtarları).")
     ozel_model = anahtar_oku("FAL_SEEDANCE25_MODEL") if bilgi is BULUT_MOTORLAR.get("fal_seedance25") else None
-    model_id = ozel_model or (bilgi["fal_i2v"] if (gorsel_yol and os.path.isfile(gorsel_yol)) else bilgi["fal_t2v"])
+    i2v = bool(gorsel_yol and os.path.isfile(gorsel_yol))
+    model_id = ozel_model or (bilgi["fal_i2v"] if i2v else bilgi["fal_t2v"])
     hdrs = {"Authorization": f"Key {anahtar}"}
     govde = {
         "prompt": istem,
         "aspect_ratio": en_boy if en_boy in ("9:16", "16:9", "1:1") else "9:16",
         "duration": "5" if sure_sn <= 6.5 else "10",
     }
-    if gorsel_yol and os.path.isfile(gorsel_yol):
+    if i2v:
         govde["image_url"] = _gorsel_data_uri(gorsel_yol)
 
-    if log_cb:
-        log_cb(f"fal.ai kuyruğuna gönderiliyor ({model_id})…")
-    gonder = _http_json(f"https://queue.fal.run/{model_id}", method="POST", headers=hdrs, body=govde, timeout=60)
-    status_url = gonder.get("status_url")
-    response_url = gonder.get("response_url")
-    if not status_url or not response_url:
-        video_url = ((gonder.get("video") or {}).get("url") if isinstance(gonder.get("video"), dict) else None)
-        if video_url:
-            return _dosya_indir(video_url, hedef)
-        raise RuntimeError(f"fal.ai beklenmeyen yanıt döndürdü: {gonder}")
+    def gonder():
+        if log_cb:
+            log_cb(f"fal.ai kuyruğuna gönderiliyor ({model_id})…")
+        g = _http_json(f"https://queue.fal.run/{model_id}", method="POST", headers=hdrs, body=govde, timeout=60)
+        hazir = (g.get("video") or {}).get("url") if isinstance(g.get("video"), dict) else None
+        if not hazir and not (g.get("status_url") and g.get("response_url")):
+            raise RuntimeError(f"fal.ai beklenmeyen yanıt döndürdü: {g}")
+        return {"status_url": g.get("status_url"), "response_url": g.get("response_url"), "video_url": hazir}
 
-    son_zaman = time.time() + 420
-    while time.time() < son_zaman:
-        durum = _http_json(status_url, headers=hdrs, timeout=30)
-        st = (durum.get("status") or "").upper()
+    def sorgula(g):
+        if g.get("video_url"):
+            return "bitti", g["video_url"], None
+        st = (_http_json(g["status_url"], headers=hdrs, timeout=30).get("status") or "").upper()
         if st == "COMPLETED":
-            sonuc = _http_json(response_url, headers=hdrs, timeout=60)
-            video_url = (sonuc.get("video") or {}).get("url") or sonuc.get("video_url")
-            if not video_url:
-                raise RuntimeError("fal.ai yanıtında video bağlantısı bulunamadı.")
-            return _dosya_indir(video_url, hedef)
+            sonuc = _http_json(g["response_url"], headers=hdrs, timeout=60)
+            url = (sonuc.get("video") or {}).get("url") or sonuc.get("video_url")
+            return ("bitti", url, None) if url else ("hata", "fal.ai yanıtında video bağlantısı bulunamadı.", None)
         if st in ("FAILED", "CANCELLED"):
-            raise RuntimeError(f"fal.ai görevi başarısız oldu: {durum.get('error') or st}")
-        time.sleep(3.0)
-    raise RuntimeError("fal.ai video üretimi zaman aşımına uğradı.")
+            return "hata", f"fal.ai görevi başarısız oldu: {st}", None
+        return "bekle", None, None
 
-
-def _byteplus_uret(istem: str, hedef: str, *, gorsel_yol: str | None = None, sure_sn: float = 5.0, en_boy: str = "9:16", log_cb=None) -> str:
-    anahtar = anahtar_oku("BYTEPLUS_API_KEY")
-    if not anahtar:
-        raise RuntimeError("BYTEPLUS_API_KEY kayıtlı değil (Ayarlar > API Anahtarları).")
-    model = anahtar_oku("BYTEPLUS_SEEDANCE_MODEL") or "seedance-1-5-pro-251215"
-    hdrs = {"Authorization": f"Bearer {anahtar}"}
-    icerik = [{"type": "text", "text": f"{istem} --ratio {en_boy} --dur {5 if sure_sn <= 6.5 else 10}"}]
-    if gorsel_yol and os.path.isfile(gorsel_yol):
-        icerik.append({"type": "image_url", "image_url": {"url": _gorsel_data_uri(gorsel_yol)}})
-
-    if log_cb:
-        log_cb(f"BytePlus ModelArk görevi başlatılıyor ({model})…")
-    base = "https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks"
-    res = _http_json(base, method="POST", headers=hdrs, body={"model": model, "content": icerik}, timeout=60)
-    task_id = res.get("id")
-    if not task_id:
-        raise RuntimeError(f"BytePlus görev ID döndürmedi: {res}")
-
-    son_zaman = time.time() + 420
-    while time.time() < son_zaman:
-        st = _http_json(f"{base}/{task_id}", headers=hdrs, timeout=30)
-        durum = (st.get("status") or "").lower()
-        if durum == "succeeded":
-            video_url = (st.get("content") or {}).get("video_url")
-            if not video_url:
-                raise RuntimeError("BytePlus yanıtında video_url bulunamadı.")
-            return _dosya_indir(video_url, hedef)
-        if durum in ("failed", "canceled", "cancelled"):
-            raise RuntimeError(f"BytePlus görevi başarısız: {st.get('error') or durum}")
-        time.sleep(3.5)
-    raise RuntimeError("BytePlus Seedance görevi zaman aşımına uğradı.")
-
-
-def _kling_direct_uret(istem: str, hedef: str, *, gorsel_yol: str | None = None, sure_sn: float = 5.0, en_boy: str = "9:16", log_cb=None) -> str:
-    ak = anahtar_oku("KLING_ACCESS_KEY")
-    sk = anahtar_oku("KLING_SECRET_KEY")
-    if not ak or not sk:
-        raise RuntimeError("KLING_ACCESS_KEY ve KLING_SECRET_KEY kayıtlı değil.")
-    token = _kling_jwt(ak, sk)
-    hdrs = {"Authorization": f"Bearer {token}"}
-    i2v = bool(gorsel_yol and os.path.isfile(gorsel_yol))
-    uc = "https://api.klingai.com/v1/videos/" + ("image2video" if i2v else "text2video")
-    govde = {
-        "model_name": "kling-v2-1",
-        "prompt": istem,
-        "duration": "5" if sure_sn <= 6.5 else "10",
-        "aspect_ratio": en_boy if en_boy in ("9:16", "16:9", "1:1") else "9:16",
-    }
-    if i2v:
-        with open(gorsel_yol, "rb") as f:
-            govde["image"] = base64.b64encode(f.read()).decode("ascii")
-
-    if log_cb:
-        log_cb("Kling AI (doğrudan) görevi gönderiliyor…")
-    res = _http_json(uc, method="POST", headers=hdrs, body=govde, timeout=60)
-    task_id = (res.get("data") or {}).get("task_id")
-    if not task_id:
-        raise RuntimeError(f"Kling AI görev başlatılamadı: {res}")
-
-    son_zaman = time.time() + 420
-    while time.time() < son_zaman:
-        st = _http_json(f"{uc}/{task_id}", headers=hdrs, timeout=30)
-        data = st.get("data") or {}
-        durum = (data.get("task_status") or "").lower()
-        if durum == "succeed":
-            videolar = (data.get("task_result") or {}).get("videos") or []
-            if not videolar or not videolar[0].get("url"):
-                raise RuntimeError("Kling AI yanıtında video URL bulunamadı.")
-            return _dosya_indir(videolar[0]["url"], hedef)
-        if durum == "failed":
-            raise RuntimeError(f"Kling AI görevi başarısız: {data.get('task_status_msg') or durum}")
-        time.sleep(3.5)
-    raise RuntimeError("Kling AI görevi zaman aşımına uğradı.")
+    imza = _imza(model_id, govde)
+    return _gorev_bekle(hedef, imza, gonder, sorgula, aralik=3.0, log_cb=log_cb)
 
 
 def _veo_direct_uret(istem: str, hedef: str, *, gorsel_yol: str | None = None, sure_sn: float = 5.0, en_boy: str = "9:16", log_cb=None) -> str:
@@ -320,13 +298,8 @@ def _veo_direct_uret(istem: str, hedef: str, *, gorsel_yol: str | None = None, s
     hdrs = {"x-goog-api-key": anahtar}
     ornek = {"prompt": istem}
     if gorsel_yol and os.path.isfile(gorsel_yol):
-        ext = os.path.splitext(gorsel_yol)[1].lower().lstrip(".")
-        mime = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp"}.get(ext, "image/png")
         with open(gorsel_yol, "rb") as f:
-            ornek["image"] = {
-                "bytesBase64Encoded": base64.b64encode(f.read()).decode("ascii"),
-                "mimeType": mime,
-            }
+            ornek["image"] = {"bytesBase64Encoded": base64.b64encode(f.read()).decode("ascii"), "mimeType": _gorsel_mime(gorsel_yol)}
     govde = {
         "instances": [ornek],
         "parameters": {
@@ -334,26 +307,56 @@ def _veo_direct_uret(istem: str, hedef: str, *, gorsel_yol: str | None = None, s
             "durationSeconds": 6 if sure_sn <= 6.5 else 8,
         },
     }
-    if log_cb:
-        log_cb(f"Google Veo ({model}) görevi başlatılıyor…")
-    op = _http_json(f"{base}/models/{model}:predictLongRunning", method="POST", headers=hdrs, body=govde, timeout=60)
-    op_name = op.get("name")
-    if not op_name:
-        raise RuntimeError(f"Google Veo işlem adı döndürmedi: {op}")
 
-    son_zaman = time.time() + 420
-    while time.time() < son_zaman:
-        st = _http_json(f"{base}/{op_name}", headers=hdrs, timeout=30)
-        if st.get("done"):
-            if st.get("error"):
-                raise RuntimeError(f"Google Veo hatası: {st['error']}")
-            samples = ((st.get("response") or {}).get("generateVideoResponse") or {}).get("generatedSamples") or []
-            uri = (samples[0].get("video") or {}).get("uri") if samples else None
-            if not uri:
-                raise RuntimeError("Google Veo yanıtında video URI bulunamadı.")
-            return _dosya_indir(uri, hedef, headers=hdrs)
-        time.sleep(4.0)
-    raise RuntimeError("Google Veo görevi zaman aşımına uğradı.")
+    def gonder():
+        if log_cb:
+            log_cb(f"Google Veo ({model}) görevi başlatılıyor…")
+        op = _http_json(f"{base}/models/{model}:predictLongRunning", method="POST", headers=hdrs, body=govde, timeout=60)
+        if not op.get("name"):
+            raise RuntimeError(f"Google Veo işlem adı döndürmedi: {op}")
+        return {"op": op["name"]}
+
+    def sorgula(g):
+        st = _http_json(f"{base}/{g['op']}", headers=hdrs, timeout=30)
+        if not st.get("done"):
+            return "bekle", None, None
+        if st.get("error"):
+            return "hata", f"Google Veo hatası: {st['error']}", None
+        samples = ((st.get("response") or {}).get("generateVideoResponse") or {}).get("generatedSamples") or []
+        uri = (samples[0].get("video") or {}).get("uri") if samples else None
+        return ("bitti", uri, hdrs) if uri else ("hata", "Google Veo yanıtında video URI bulunamadı.", None)
+
+    return _gorev_bekle(hedef, _imza(model, govde), gonder, sorgula, aralik=4.0, log_cb=log_cb)
+
+
+def _imza(model: str, govde: dict) -> str:
+    return hashlib.sha256(json.dumps([model, govde], sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def harcama_ekle(usd: float, yol: str = HARCAMA_YOL) -> dict:
+    """Başarıyla biten bulut işinin TAHMİNİ maliyetini aylık toplama ekler (gerçek fatura değildir)."""
+    ay = time.strftime("%Y-%m")
+    try:
+        with open(yol, encoding="utf-8") as f:
+            veri = json.load(f)
+    except (OSError, ValueError):
+        veri = {}
+    kayit = veri.setdefault(ay, {"tahmini_usd": 0.0, "is_sayisi": 0})
+    kayit["tahmini_usd"] = round(kayit["tahmini_usd"] + float(usd or 0), 3)
+    kayit["is_sayisi"] += 1
+    os.makedirs(os.path.dirname(yol), exist_ok=True)
+    with open(yol + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(veri, f, ensure_ascii=False, indent=2)
+    os.replace(yol + ".tmp", yol)
+    return kayit
+
+
+def bu_ay_harcama(yol: str = HARCAMA_YOL) -> dict:
+    try:
+        with open(yol, encoding="utf-8") as f:
+            return json.load(f).get(time.strftime("%Y-%m")) or {"tahmini_usd": 0.0, "is_sayisi": 0}
+    except (OSError, ValueError, AttributeError):
+        return {"tahmini_usd": 0.0, "is_sayisi": 0}
 
 
 def bulut_video_uret(motor: str, istem: str, hedef: str, *, gorsel_yol: str | None = None, sure_sn: float = 5.0, en_boy: str = "9:16", log_cb=None) -> str:
@@ -361,13 +364,14 @@ def bulut_video_uret(motor: str, istem: str, hedef: str, *, gorsel_yol: str | No
     bilgi = BULUT_MOTORLAR.get(motor)
     if not bilgi:
         raise ValueError(f"Bilinmeyen bulut motoru: {motor}")
+    if studyo_ayar_oku().get("bulut_kapali") == "1":
+        raise RuntimeError("Bulut üretimi Ayarlar'dan kapatıldı.")
     sag = bilgi["saglayici"]
     if sag == "fal":
-        return _fal_uret(bilgi, istem, hedef, gorsel_yol=gorsel_yol, sure_sn=sure_sn, en_boy=en_boy, log_cb=log_cb)
-    if sag == "byteplus":
-        return _byteplus_uret(istem, hedef, gorsel_yol=gorsel_yol, sure_sn=sure_sn, en_boy=en_boy, log_cb=log_cb)
-    if sag == "kling_direct":
-        return _kling_direct_uret(istem, hedef, gorsel_yol=gorsel_yol, sure_sn=sure_sn, en_boy=en_boy, log_cb=log_cb)
-    if sag == "veo_direct":
-        return _veo_direct_uret(istem, hedef, gorsel_yol=gorsel_yol, sure_sn=sure_sn, en_boy=en_boy, log_cb=log_cb)
-    raise ValueError(f"Desteklenmeyen bulut sağlayıcı: {sag}")
+        sonuc = _fal_uret(bilgi, istem, hedef, gorsel_yol=gorsel_yol, sure_sn=sure_sn, en_boy=en_boy, log_cb=log_cb)
+    elif sag == "veo_direct":
+        sonuc = _veo_direct_uret(istem, hedef, gorsel_yol=gorsel_yol, sure_sn=sure_sn, en_boy=en_boy, log_cb=log_cb)
+    else:
+        raise ValueError(f"Desteklenmeyen bulut sağlayıcı: {sag}")
+    harcama_ekle(tahmini_maliyet_usd(motor, sure_sn))
+    return sonuc

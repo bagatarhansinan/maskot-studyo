@@ -47,7 +47,7 @@ from uretim.anlatim import (
     onizleme,
     yerlesim_denetle,
 )
-from uretim.bulut_motor import bulut_motor_mu, tahmini_maliyet_usd
+from uretim.bulut_motor import bu_ay_harcama, bulut_motor_mu, tahmini_maliyet_usd
 from uretim.donanim import donanim_tespit, profil_onerisi
 
 try:  # isteğe bağlı: silinen projeler Geri Dönüşüm Kutusu'na gider
@@ -478,6 +478,10 @@ def uretim_plani_olustur(senaryo, islem_turu="yeni", proje_klasor=None, yeniden_
     ses_kaynak = "yok" if sessiz_mod else (os.path.join(KOK, senaryo["ses"]) if not os.path.isabs(senaryo["ses"]) else senaryo["ses"])
     varlik = os.path.join(etkin_klasor, "assets") if etkin_klasor else ""
     sahneler = senaryo["sahneler"]
+    studyo = ayarlar.studyo_ayar_oku()
+    bulut_kapali = studyo.get("bulut_kapali") == "1"
+    gemini_ses = studyo.get("ses_motoru") == "gemini" and not bulut_kapali
+    ses_etiket = "Seslendirme (Gemini, bulut)" if gemini_ses else "Seslendirme (VoxCPM2)"
 
     sahne_planlari = []
     asama_plani = [{"id": "hazirlik", "ad": "Hazırlık", "durum": "bekliyor", "sahne": None, "motor": None}]
@@ -497,7 +501,7 @@ def uretim_plani_olustur(senaryo, islem_turu="yeni", proje_klasor=None, yeniden_
         asama_plani.append({"id": "gorsel_kart", "ad": "Görsel kartlar (FLUX)", "durum": "bekliyor", "sahne": None, "motor": "flux"})
 
     if not sessiz_mod:
-        asama_plani.append({"id": "ses", "ad": "Seslendirme (VoxCPM2)", "durum": "bekliyor", "sahne": None, "motor": "voxcpm"})
+        asama_plani.append({"id": "ses", "ad": ses_etiket, "durum": "bekliyor", "sahne": None, "motor": "gemini_tts" if gemini_ses else "voxcpm"})
 
     for i, s in enumerate(sahneler):
         cozum = sahne_kaynak_coz(s, mod, varsayilan_motor)
@@ -556,7 +560,7 @@ def uretim_plani_olustur(senaryo, islem_turu="yeni", proje_klasor=None, yeniden_
         elif ses_tekrar:
             tekrar_ogeler.append("Onaylı/kayıtlı ses")
         else:
-            yeni_ogeler.append("Seslendirme (VoxCPM2)")
+            yeni_ogeler.append(ses_etiket)
 
         if mod != "maskot":
             if cozum["kaynak"] == "mp4":
@@ -643,7 +647,7 @@ def uretim_plani_olustur(senaryo, islem_turu="yeni", proje_klasor=None, yeniden_
     asama_plani.append({"id": "montaj", "ad": "Son montaj (HyperFrames)", "durum": "bekliyor", "sahne": None, "motor": "hyperframes"})
     asama_plani.append({"id": "dogrulama", "ad": "Çıktı doğrulama", "durum": "bekliyor", "sahne": None, "motor": None})
 
-    if any("Seslendirme (VoxCPM2)" in sp["yeni"] for sp in sahne_planlari):
+    if not gemini_ses and any(ses_etiket in sp["yeni"] for sp in sahne_planlari):
         if gecmis.get("voxcpm"):
             olculmus_toplam += sum(gecmis["voxcpm"]) / len(gecmis["voxcpm"])
         else:
@@ -673,7 +677,17 @@ def uretim_plani_olustur(senaryo, islem_turu="yeni", proje_klasor=None, yeniden_
                         + (" İlk çalışmada model indirmesi ek süre alabilir." if ilk_indirme_var else ""),
         }
 
+    toplam_maliyet_usd = round(sum(sp.get("tahmini_maliyet_usd", 0.0) for sp in sahne_planlari), 3)
+    if bulut_kapali and any(sp.get("bulut") and not sp["tekrar_kullan"] for sp in sahne_planlari):
+        kontrol["engeller"].append("Bulut üretimi Ayarlar'dan kapalı; bulut motorlu sahneleri yerel motora çevir ya da bulutu aç.")
+    try:
+        butce_ust = float(studyo.get("butce_ust_usd") or 0)
+    except ValueError:
+        butce_ust = 0.0
+    butce_asimi = bool(butce_ust > 0 and toplam_maliyet_usd > butce_ust)
+
     plan_imza = _parmak_izi({
+        "toplam_maliyet_usd": toplam_maliyet_usd,
         "islem_turu": islem_turu,
         "proje_klasor": etkin_klasor,
         "yeniden_dene_sahne": etkin_yeniden,
@@ -683,10 +697,8 @@ def uretim_plani_olustur(senaryo, islem_turu="yeni", proje_klasor=None, yeniden_
         "sahneler": [(sp["no"], sp["kaynak"], sp["motor"], sp["tekrar_kullan"], sp["belirsiz"], sp["gerekce"]) for sp in sahne_planlari],
         "engeller": kontrol["engeller"],
     })
-
-    toplam_maliyet_usd = round(sum(sp.get("tahmini_maliyet_usd", 0.0) for sp in sahne_planlari), 3)
     yerel_gpu_gerekli = (
-        any("Seslendirme (VoxCPM2)" in sp["yeni"] for sp in sahne_planlari)
+        (not gemini_ses and any(ses_etiket in sp["yeni"] for sp in sahne_planlari))
         or any("Görsel kart (FLUX)" in sp["yeni"] for sp in sahne_planlari)
         or any(
             sp["motor"] in ("wan", "ltx", "framepack") and not sp["tekrar_kullan"]
@@ -707,6 +719,8 @@ def uretim_plani_olustur(senaryo, islem_turu="yeni", proje_klasor=None, yeniden_
         "muzik_ozet": muzik_ozet,
         "muzik_seviye": muzik_seviye,
         "toplam_maliyet_usd": toplam_maliyet_usd,
+        "butce_ust_usd": butce_ust or None,
+        "butce_asimi": butce_asimi,
         "yerel_gpu_gerekli": yerel_gpu_gerekli,
         "engeller": kontrol["engeller"],
         "uyarilar": uyarilar,
@@ -1073,6 +1087,7 @@ def bilgi():
     with open(P.ANLATIM_ORNEK, encoding="utf-8") as f:
         ornek = json.load(f)
     md, don, llm = motor_durumlari(), donanim_tespit(), kurgu.saglayici_durumlari()
+    ollama_modelleri = kurgu.ollama_modelleri()
     return {
         "surum": SUNUCU_SURUM,
         "maskotlar": maskotlar(),
@@ -1099,8 +1114,10 @@ def bilgi():
         "blender_secenekleri": BLENDER_SECENEKLERI,
         "llm_saglayicilari": llm,
         "studyo_ayar": ayarlar.studyo_ayar_oku(),
-        "profil_onerileri": {pr: profil_onerisi(pr, don.get("vram_gb", 0), llm, md)
+        "ollama_modelleri": ollama_modelleri,
+        "profil_onerileri": {pr: profil_onerisi(pr, don.get("vram_gb", 0), llm, md, ollama_modelleri)
                              for pr in ("Yerel", "Bulut", "Karma")},
+        "bu_ay_harcama": bu_ay_harcama(),
         "cop_kutusu": send2trash is not None,
     }
 
@@ -1428,12 +1445,21 @@ def kurgu_tasarla(g: KurguIstegi, x_kurgu_anahtari: str = Header(default="")):
     elif g.saglayici == "Ollama" and not g.llm_base_url and not kurgu.ollama_modeli():
         saglayici, llm_model = "Sablon", None
         yedek_notu = "Ollama çalışmadığı için hazır şablonla bir iskelet kuruldu. Metinleri kendi bilgilerinle düzenle."
-    try:
-        taslak = kurgu.kurgu_uret(
-            konu, pozlar, g.sahne_sayisi, saglayici,
-            api_anahtari=anahtar or None,
-            model=llm_model,
-            base_url=g.llm_base_url,
+    birincil = saglayici
+    yedek = ayarlar.studyo_ayar_oku().get("yedek_saglayici") or ""
+    adaylar = [(saglayici, llm_model)]
+    if saglayici != "Sablon":
+        if yedek in kurgu.LLM_SAGLAYICILAR and yedek != saglayici:
+            adaylar.append((yedek, None))
+        adaylar.append(("Sablon", None))  # son çare: anında şablon, kullanıcı hiç boş elle kalmaz
+
+    def _cagir(sag, mdl):
+        ilk = sag == birincil
+        return kurgu.kurgu_uret(
+            konu, pozlar, g.sahne_sayisi, sag,
+            api_anahtari=(anahtar or None) if ilk else None,
+            model=mdl,
+            base_url=g.llm_base_url if ilk else None,
             hedef_sure_sn=g.hedef_sure_sn,
             mod=g.mod,
             motor=g.motor,
@@ -1442,6 +1468,13 @@ def kurgu_tasarla(g: KurguIstegi, x_kurgu_anahtari: str = Header(default="")):
             mevcut_sahneler=g.mevcut_sahneler,
             sahne_indeks=g.sahne_indeks,
         )
+
+    try:
+        taslak, saglayici, hatalar = kurgu.dayanikli_cagir(adaylar, _cagir)
+        if saglayici != birincil:
+            yedek_notu = (f"{birincil} yanıt vermedi; "
+                          + ("hazır şablonla bir iskelet kuruldu. Metinleri kendi bilgilerinle düzenle."
+                             if saglayici == "Sablon" else f"yedek sağlayıcı {saglayici} kullanıldı."))
         sahneler = []
         ham_liste = taslak["sahneler"] if g.sahne_sayisi is None else taslak["sahneler"][:g.sahne_sayisi]
         for s in ham_liste:
@@ -1525,6 +1558,16 @@ def uret(g: dict = Body(...)):
             status_code=409,
             content={
                 "detail": "Plan ile üretim arasında kaynak veya ayar değişti. Güncel planı inceleyip tekrar başlat.",
+                "plan": plan,
+            },
+        )
+    if plan["butce_asimi"] and not g.get("butce_onay"):
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": (f"Tahmini bulut maliyeti ${plan['toplam_maliyet_usd']:.2f}, "
+                           f"Ayarlar'daki tek üretim sınırını (${plan['butce_ust_usd']:.2f}) aşıyor."),
+                "butce_asimi": True,
                 "plan": plan,
             },
         )
@@ -1796,12 +1839,11 @@ def ayarlar_baglanti_test(g: dict = Body(...)):
     """Seçili LLM sağlayıcısı veya bulut video API anahtarı için canlı bağlantı testi yapar."""
     saglayici = str(g.get("saglayici") or "Gemini").strip()
     anahtar = str(g.get("api_anahtari") or "").strip() or None
-    ikinci = str(g.get("ikinci_anahtar") or "").strip() or None
     model = str(g.get("model") or "").strip() or None
     base_url = str(g.get("base_url") or "").strip() or None
 
     # Bulut video API anahtarı testleri
-    if saglayici in ("FAL_KEY", "BYTEPLUS_API_KEY", "KLING_ACCESS_KEY", "KLING_SECRET_KEY", "VEO_API_KEY"):
+    if saglayici in ("FAL_KEY", "VEO_API_KEY"):
         try:
             if saglayici == "FAL_KEY":
                 key = anahtar or ayarlar.anahtar_oku("FAL_KEY")
@@ -1815,27 +1857,6 @@ def ayarlar_baglanti_test(g: dict = Body(...)):
                     if resp.status == 200:
                         return {"tamam": True, "mesaj": "fal.ai anahtarı doğrulandı."}
                 return {"tamam": True, "mesaj": "fal.ai bağlantısı başarılı."}
-            if saglayici == "BYTEPLUS_API_KEY":
-                key = anahtar or ayarlar.anahtar_oku("BYTEPLUS_API_KEY")
-                if not key:
-                    return {"tamam": False, "mesaj": "BYTEPLUS_API_KEY girilmedi."}
-                req = urllib.request.Request(
-                    "https://ark.ap-southeast.bytepluses.com/api/v3/models",
-                    headers={"Authorization": f"Bearer {key}", "User-Agent": "MaskotStudio/0.4"},
-                )
-                with urllib.request.urlopen(req, timeout=10) as resp:
-                    if resp.status == 200:
-                        return {"tamam": True, "mesaj": "BytePlus ModelArk bağlantısı başarılı."}
-                return {"tamam": True, "mesaj": "BytePlus bağlantısı başarılı."}
-            if saglayici in ("KLING_ACCESS_KEY", "KLING_SECRET_KEY"):
-                from uretim.bulut_motor import _kling_jwt
-                ak = (anahtar if saglayici == "KLING_ACCESS_KEY" else None) or ayarlar.anahtar_oku("KLING_ACCESS_KEY")
-                sk = (ikinci or (anahtar if saglayici == "KLING_SECRET_KEY" else None)) or ayarlar.anahtar_oku("KLING_SECRET_KEY")
-                if not ak or not sk:
-                    return {"tamam": False, "mesaj": "Hem KLING_ACCESS_KEY hem KLING_SECRET_KEY gerekli."}
-                _kling_jwt(ak, sk)  # yalnız biçim denetimi; ücretli uca istek atılmaz
-                return {"tamam": False, "dogrulanamadi": True,
-                        "mesaj": "Kling anahtarları kaydedilebilir biçimde, ama gerçek istek yapılmadığı için doğrulanamadı."}
             if saglayici == "VEO_API_KEY":
                 key = anahtar or ayarlar.anahtar_oku("VEO_API_KEY") or ayarlar.anahtar_oku("GEMINI_API_KEY")
                 return kurgu.baglanti_test_et("Gemini", api_anahtari=key)
@@ -2034,6 +2055,48 @@ def guncelle_baslat(g: dict = Body(default={})):
 @app.get("/api/ortam/ozet")
 def ortam_ozeti_uc():
     return ortam_yonetim.ortam_ozeti()
+
+
+_INDIRME_KILIDI = threading.Lock()
+
+
+@app.get("/api/ortam/indir/{bilesen_id}")
+def ortam_indir_on_kontrol(bilesen_id: str):
+    """İndirmeden önce boyut, boş disk ve donanıma uygunluk (indirme başlatmaz)."""
+    try:
+        return ortam_yonetim.indirme_on_kontrol(bilesen_id)
+    except ValueError as err:
+        raise HTTPException(400, str(err))
+
+
+@app.post("/api/ortam/indir/{bilesen_id}")
+def ortam_indir_uc(bilesen_id: str):
+    """Model ağırlığını arka planda indirir; ilerleme /api/is/{id} üzerinden (GB, yüzde). Aynı anda tek indirme."""
+    try:
+        on = ortam_yonetim.indirme_on_kontrol(bilesen_id)
+    except ValueError as err:
+        raise HTTPException(400, str(err))
+    if not on["yer_yetiyor"]:
+        raise HTTPException(409, f"Diskte yer yetmiyor: ~{on['kalan_gb']} GB gerekli, {on['bos_gb']} GB boş.")
+    if not _INDIRME_KILIDI.acquire(blocking=False):
+        raise HTTPException(409, "Başka bir model iniyor. Bitmesini bekle ya da iptal et.")
+
+    def fn(log):
+        try:
+            return ortam_yonetim.indirme_calistir(bilesen_id, log)
+        except ortam_yonetim.IndirmeIptal:
+            raise IptalEdildi()
+        finally:
+            _INDIRME_KILIDI.release()
+
+    return is_baslat("indirme", fn, kilit=False)
+
+
+@app.post("/api/ortam/indir-iptal/{is_id}")
+def ortam_indir_iptal_uc(is_id: str):
+    if not ortam_yonetim.indirme_iptal(is_id, ISLER):
+        raise HTTPException(404, "Süren bir indirme bulunamadı.")
+    return {"tamam": True}
 
 
 @app.delete("/api/ortam/kaldir/{bilesen_id}")
@@ -2420,7 +2483,7 @@ if __name__ == "__main__":
         if mevcut["mesgul"]:
             print(
                 f"http://127.0.0.1:{args.port} adresinde eski sürümde aktif bir video üretimi sürüyor.\n"
-                "Aktif üretim otomatik sonlandırılmadı. İş bittikten sonra Panel.bat ile yeniden başlat.",
+                "Aktif üretim otomatik sonlandırılmadı. İş bittikten sonra Maskot Studio.exe ile yeniden başlat.",
                 flush=True,
             )
             sys.exit(1)
@@ -2445,7 +2508,7 @@ if __name__ == "__main__":
                 print(f"Eski sunucu kapatılamadı: {err}", flush=True)
                 sys.exit(1)
         elif onay:
-            print("Eski sunucu uzaktan kapatmayı desteklemiyor. Eski panel penceresini kapatıp Panel.bat'ı tekrar aç.", flush=True)
+            print("Eski sunucu uzaktan kapatmayı desteklemiyor. Eski panel penceresini kapatıp Maskot Studio.exe'yi tekrar aç.", flush=True)
             sys.exit(1)
         else:
             print("İşlem iptal edildi. Farklı portta ikinci panel açılmadı.", flush=True)

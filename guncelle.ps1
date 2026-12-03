@@ -35,7 +35,7 @@ $Zaman = Get-Date -Format "yyyyMMdd_HHmmss"
 $YedekKlasor = Join-Path $Kok ".guncelleme\yedek-$Zaman"
 New-Item -ItemType Directory -Force -Path $YedekKlasor | Out-Null
 
-$KodOgeleri = @("uygulama.py", "VERSION", "MaskotStudioLauncher.cs", "Panel.bat", "Guncelle.bat", "guncelle.ps1", "kurulum.ps1", "Kurulum.bat", "requirements.txt", "README.md", "arayuz", "uretim", "tests")
+$KodOgeleri = @("uygulama.py", "VERSION", "MaskotStudioLauncher.cs", "Guncelle.bat", "guncelle.ps1", "kurulum.ps1", "Kurulum.bat", "requirements.txt", "README.md", "arayuz", "uretim", "tests")
 foreach ($oge in $KodOgeleri) {
     $kaynak = Join-Path $Kok $oge
     if (Test-Path $kaynak) {
@@ -106,7 +106,7 @@ try {
     Write-Host "Guncelleme tamamlandi! Yeni surum: v$YeniSurum" -ForegroundColor Green
 
     if ($PaneliAc) {
-        Start-Process -FilePath (Join-Path $Kok "Panel.bat") -WorkingDirectory $Kok
+        Start-Process -FilePath (Join-Path $Kok "Maskot Studio.exe") -WorkingDirectory $Kok
     }
 } catch {
     Write-Host "HATA: $_" -ForegroundColor Red

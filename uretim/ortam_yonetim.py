@@ -227,6 +227,14 @@ def _bilesen_katalogu() -> list[dict]:
             "yollar": [hf / "models--Wan-AI--Wan2.2-TI2V-5B-Diffusers"],
         },
         {
+            "id": "fastwan",
+            "ad": "FastWan Turbo (Wan 2.2 hızlandırıcı)",
+            "kategori": "video",
+            "silinebilir": True,
+            "min_vram_gb": 8,
+            "yollar": [hf / "models--FastVideo--FastWan2.2-TI2V-5B-FullAttn-Diffusers"],
+        },
+        {
             "id": "acestep",
             "ad": "ACE-Step 1.5 (Fon Müziği)",
             "kategori": "ses",
@@ -272,6 +280,7 @@ def ortam_ozeti() -> dict:
             "min_vram_gb": item["min_vram_gb"],
             "uyum": _donanim_uyum_etiketi(item["min_vram_gb"], donanim),
             "not": f"Ortak ortam: {item['paylasilan_venv']}" if item.get("paylasilan_venv") else "",
+            "indir_gb": INDIRME_MANIFEST.get(item["id"], {}).get("boyut_gb"),  # None: uygulama içinden indirilemez
         })
 
     onbellek_yollari = [
@@ -324,3 +333,97 @@ def onbellek_temizle() -> dict:
             shutil.rmtree(yol, ignore_errors=True)
             os.makedirs(yol, exist_ok=True)
     return {"tamam": True, "temizlenen_mb": round(temizlenen / (1024 ** 2), 1)}
+
+
+# ── Uygulama içi model indirme (izinli liste; yalnız MIT/Apache ağırlıklar) ─────────────────────────
+# boyut_gb yaklaşık indirme boyutudur (ilerleme yüzdesi ve disk denetimi için); depo değişirse güncelle.
+INDIRME_MANIFEST = {
+    "flux": {"ad": "FLUX.2 klein 4B", "repo": "black-forest-labs/FLUX.2-klein-4B", "boyut_gb": 15.0, "min_vram_gb": 6,
+             "secenek": {"ignore_patterns": ["flux-2-klein-4b.safetensors"]}},  # tek dosyalık kopya aynısı, 7 GB tasarruf
+    "wan": {"ad": "Wan 2.2 TI2V-5B", "repo": "Wan-AI/Wan2.2-TI2V-5B-Diffusers", "boyut_gb": 32.0, "min_vram_gb": 8, "secenek": {}},
+    "fastwan": {"ad": "FastWan Turbo (Wan gerekir)", "repo": "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers", "boyut_gb": 10.0,
+                "min_vram_gb": 8, "secenek": {"allow_patterns": ["transformer/*", "*.json"]}},
+    "acestep": {"ad": "ACE-Step 1.5 (müzik)", "repo": "ACE-Step/Ace-Step1.5", "boyut_gb": 9.4, "min_vram_gb": 6,
+                "secenek": {"local_dir": str(Path(ACE_KOK) / "checkpoints")}},
+    "whisper": {"ad": "faster-whisper large-v3-turbo", "repo": "deepdml/faster-whisper-large-v3-turbo-ct2", "boyut_gb": 1.6,
+                "min_vram_gb": 0, "secenek": {}},
+}
+_INDIRME_SURECLERI: dict = {}  # is_id -> Popen (iptal için)
+
+
+def indirme_hedef_klasoru(bilesen_id: str) -> Path:
+    m = INDIRME_MANIFEST[bilesen_id]
+    if m["secenek"].get("local_dir"):
+        return Path(m["secenek"]["local_dir"])
+    return Path(hf_hub_yolu()) / ("models--" + m["repo"].replace("/", "--"))
+
+
+def indirme_on_kontrol(bilesen_id: str) -> dict:
+    """İndirmeden önce boyut, boş disk ve donanıma uygunluk."""
+    m = INDIRME_MANIFEST.get(bilesen_id)
+    if not m:
+        raise ValueError(f"Bu bileşen uygulama içinden indirilemez: {bilesen_id}")
+    hedef = indirme_hedef_klasoru(bilesen_id)
+    disk = _disk_bilgisi(str(hedef))
+    mevcut_gb = _klasor_boyutu_bayt(hedef) / 1024 ** 3
+    kalan_gb = max(0.0, m["boyut_gb"] - mevcut_gb)
+    return {
+        "id": bilesen_id, "ad": m["ad"], "boyut_gb": m["boyut_gb"], "kalan_gb": round(kalan_gb, 1),
+        "bos_gb": disk["bos_gb"], "yer_yetiyor": disk["bos_gb"] >= kalan_gb + 2,
+        "uyum": _donanim_uyum_etiketi(m["min_vram_gb"], donanim_tespit()) if m["min_vram_gb"] else "Her bilgisayarda çalışır",
+    }
+
+
+def indirme_komutu(bilesen_id: str) -> list[str]:
+    from uretim.ortak import TTS_PY
+    m = INDIRME_MANIFEST[bilesen_id]
+    secenek = json.dumps({"repo_id": m["repo"], **m["secenek"]})
+    kod = "import json,sys; from huggingface_hub import snapshot_download; snapshot_download(**json.loads(sys.argv[1]))"
+    return [TTS_PY, "-c", kod, secenek]
+
+
+def indirme_calistir(bilesen_id: str, log, *, komut=None, aralik: float = 1.0) -> dict:
+    """Alt süreçte snapshot_download; ilerlemeyi hedef klasör boyutundan GB/yüzde olarak log.guncelle'ye yazar."""
+    import subprocess
+    from uretim.ayarlar import guvenli_ortam
+    m = INDIRME_MANIFEST[bilesen_id]
+    hedef = indirme_hedef_klasoru(bilesen_id)
+    toplam = m["boyut_gb"]
+    is_id = log.is_["id"]
+    import tempfile
+    gunluk = tempfile.TemporaryFile()  # PIPE değil: tqdm çıktısı boru tamponunu doldurup süreci kilitlerdi
+    surec = subprocess.Popen(komut or indirme_komutu(bilesen_id), cwd=KOK, env=guvenli_ortam(birak=("HF_TOKEN",)),
+                             stdout=subprocess.DEVNULL, stderr=gunluk,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    _INDIRME_SURECLERI[is_id] = surec
+    try:
+        while surec.poll() is None:
+            inen = _klasor_boyutu_bayt(hedef) / 1024 ** 3
+            yuzde = min(99, int(inen / toplam * 100)) if toplam else None
+            log.guncelle(asama="indirme", olculmus_yuzde=yuzde,
+                         asama_aciklama=f"{m['ad']}: {inen:.1f} / ~{toplam:.0f} GB indi")
+            time.sleep(aralik)
+        gunluk.seek(0)
+        hata = gunluk.read()[-2000:].decode("utf-8", errors="replace")
+    finally:
+        _INDIRME_SURECLERI.pop(is_id, None)
+        gunluk.close()
+    if log.is_.get("iptal_istendi"):
+        raise IndirmeIptal()
+    if surec.returncode != 0:
+        raise RuntimeError(f"İndirme tamamlanamadı (yeniden başlatınca kaldığı yerden sürer). {hata.strip().splitlines()[-1] if hata.strip() else ''}")
+    return {"id": bilesen_id, "boyut_gb": round(_klasor_boyutu_bayt(hedef) / 1024 ** 3, 2)}
+
+
+class IndirmeIptal(Exception):
+    pass
+
+
+def indirme_iptal(is_id: str, isler: dict) -> bool:
+    surec = _INDIRME_SURECLERI.get(is_id)
+    if not surec:
+        return False
+    if is_id in isler:
+        isler[is_id]["iptal_istendi"] = True
+    surec.terminate()
+    return True

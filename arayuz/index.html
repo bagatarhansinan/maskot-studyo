@@ -708,6 +708,13 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
         <label class="alan detay"><span class="etiket">Model (boşsa varsayılan)</span><input type="text" id="ayar-llm-model" maxlength="120"></label>
       </div>
       <p class="not" id="ayar-llm-durum" role="status"></p>
+      <div class="ayar-izgara">
+        <label class="alan"><span class="etiket">Yedek servis <button type="button" class="soru" data-yardim="yedek-saglayici" aria-label="Yardım: yedek servis">?</button></span>
+          <select id="ayar-yedek-saglayici" data-studyo="yedek_saglayici"><option value="">Yok (doğrudan hazır şablon)</option></select></label>
+        <label class="alan"><span class="etiket">Anlatıcı sesi <button type="button" class="soru" data-yardim="ses-motoru" aria-label="Yardım: anlatıcı sesi">?</button></span>
+          <select id="ayar-ses-motoru" data-studyo="ses_motoru"><option value="">Yerel (VoxCPM2)</option><option value="gemini">Gemini (bulut)</option></select></label>
+      </div>
+      <p class="not" id="ayar-ollama-durum" role="status"></p>
       <h3>Anahtarlar</h3>
       <div class="ayar-liste" id="ayar-llm-alanlar"></div>
       <h3>Yerel ve özel adresler (ücretsiz)</h3>
@@ -742,6 +749,15 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
         <input type="checkbox" id="detay-modu"><span class="anahtar-iz" aria-hidden="true"></span>Detaylı mod (teknik ayarlar, ek motorlar: LTX-Video, FramePack, LongCat)
       </label>
       <div class="satir"><button type="button" class="dugme" id="kurulum-ac">İlk kurulum sihirbazını aç</button></div>
+      <h3>Bütçe koruması</h3>
+      <div class="ayar-izgara">
+        <label class="alan"><span class="etiket">Tek üretim üst sınırı ($) <button type="button" class="soru" data-yardim="butce" aria-label="Yardım: bütçe sınırı">?</button></span>
+          <input type="number" id="ayar-butce" data-studyo="butce_ust_usd" min="0" step="0.5" placeholder="Sınır yok"></label>
+        <label class="anahtar" for="ayar-bulut-kapali">
+          <input type="checkbox" id="ayar-bulut-kapali"><span class="anahtar-iz" aria-hidden="true"></span>Bulutu tamamen kapat (hiçbir ücretli bulut isteği gönderilmez)
+        </label>
+      </div>
+      <p class="not" id="ayar-harcama" role="status"></p>
       <h3>Bulut video servisi anahtarları</h3>
       <div class="ayar-liste" id="ayar-bulut-alanlar"></div>
     </section>
@@ -749,7 +765,7 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
   <div class="modal-alt">
     <span class="not" id="ayar-kaydet-durum" role="status"></span>
     <button type="button" class="dugme" data-modal-kapat="modal-ayarlar">Kapat</button>
-    <button type="button" class="dugme ana" id="ayar-kaydet-dugme">Anahtarları kaydet</button>
+    <button type="button" class="dugme ana" id="ayar-kaydet-dugme">Kaydet</button>
   </div>
 </dialog>
 

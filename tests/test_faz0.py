@@ -67,13 +67,6 @@ class TestGuvenlik(unittest.TestCase):
         self.assertIn("1.5", m["fal_seedance2"]["ad"])
         self.assertNotIn("2.5", m["fal_seedance25"]["ad"])
 
-    def test_kling_testi_dogrulanamadi_der(self):
-        r = TestClient(uygulama.app).post("/api/ayarlar/test", json={
-            "saglayici": "KLING_ACCESS_KEY", "api_anahtari": "ak", "ikinci_anahtar": "sk"})
-        self.assertFalse(r.json()["tamam"])
-        self.assertIn("doğrulanamadı", r.json()["mesaj"])
-
-
 class TestMuzikVeKlasor(unittest.TestCase):
     def test_turkce_muzik_tarifi_cevrilir(self):
         self.assertEqual(tarif_ingilizce("sakin akustik gitar, sıcak, sözsüz"), "calm acoustic guitar, warm, no vocals")

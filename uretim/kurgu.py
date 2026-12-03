@@ -724,16 +724,8 @@ _HAREKET_PROFIL = {
         "Hareket motoru: Seedance 2 (bulut, sinematik). "
         "Profesyonel film yönetmeni diliyle sahne aksiyonu, lens hareketi, fiziksel etkileşim ve atmosfer tarif et."
     ),
-    "byteplus_seedance": (
-        "Hareket motoru: BytePlus Seedance (bulut). "
-        "Net fiziksel eylem, tutarlı karakter/nesne kimliği ve sinematik kamera hareketi tarif et."
-    ),
     "fal_kling": (
         "Hareket motoru: Kling AI (bulut). "
-        "Akıcı özne hareketi, gerçekçi kumaş/sıvı/ışık fiziği ve kontrollü sinematik dolly/tracking kamera tarif et."
-    ),
-    "kling_direct": (
-        "Hareket motoru: Kling AI Direct (bulut). "
         "Akıcı özne hareketi, gerçekçi kumaş/sıvı/ışık fiziği ve kontrollü sinematik dolly/tracking kamera tarif et."
     ),
     "fal_veo3": (
@@ -784,16 +776,49 @@ def _gorsel_talimati(motor, ilk_kare_motor="flux"):
     )
 
 
+def ollama_modelleri(zaman_asimi=1.0):
+    """Ollama çalışıyorsa kurulu model adları (OpenAI-uyumlu /models, en çok ~1 sn); çalışmıyorsa boş liste."""
+    try:
+        with urllib.request.urlopen(_saglayici_url("Ollama").rstrip("/") + "/models", timeout=zaman_asimi) as yanit:
+            return [m.get("id", "") for m in json.load(yanit).get("data", []) if m.get("id")]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
 def ollama_modeli(zaman_asimi=1.0):
     """Ollama çalışıyorsa kullanılacak model adını, çalışmıyorsa None döndürür (en çok ~1 sn)."""
-    try:
-        kok = _saglayici_url("Ollama").removesuffix("/v1")
-        with urllib.request.urlopen(kok + "/api/tags", timeout=zaman_asimi) as yanit:
-            modeller = [m.get("name", "") for m in json.load(yanit).get("models", [])]
-    except (OSError, ValueError, AttributeError):
-        return None
+    modeller = ollama_modelleri(zaman_asimi)
     varsayilan = LLM_SAGLAYICILAR["Ollama"]["varsayilan_model"]
-    return varsayilan if varsayilan in modeller else next((m for m in modeller if m), None)
+    return varsayilan if varsayilan in modeller else next(iter(modeller), None)
+
+
+def gecici_hata_mi(err) -> bool:
+    """Sunucu (5xx) ya da zaman aşımı hatası mı? Bunlarda aynı sağlayıcı bir kez daha denenir."""
+    import socket
+    if isinstance(err, (TimeoutError, socket.timeout)):
+        return True
+    kod = getattr(err, "code", None) or getattr(err, "status_code", None) or getattr(err, "status", None)
+    if isinstance(kod, int):
+        return kod >= 500
+    metin = str(err).lower()
+    return "timed out" in metin or "zaman aşımı" in metin or "timeout" in metin or bool(re.search(r"(?<!\d)5\d\d(?!\d)", metin))
+
+
+def dayanikli_cagir(adaylar, cagir):
+    """adaylar: [(saglayici, model), ...] sırasıyla denenir; ilk aday geçici hatada bir kez yeniden denenir.
+
+    cagir(saglayici, model) sonucu döndürür. (sonuc, kullanilan_saglayici, hatalar) döner; hepsi düşerse RuntimeError.
+    """
+    hatalar = []
+    for sira, (saglayici, model) in enumerate(adaylar):
+        for deneme in range(2 if sira == 0 else 1):
+            try:
+                return cagir(saglayici, model), saglayici, hatalar
+            except Exception as err:  # noqa: BLE001 — her hata bir sonraki adaya düşer
+                hatalar.append(f"{saglayici}: {str(err).strip().splitlines()[0][:160] if str(err).strip() else type(err).__name__}")
+                if not gecici_hata_mi(err):
+                    break
+    raise RuntimeError("; ".join(hatalar))
 
 
 def sablon_kurgu(konu, pozlar, hedef_sure_sn=None, sinematik=False):

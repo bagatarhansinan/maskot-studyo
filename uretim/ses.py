@@ -1,4 +1,4 @@
-"""VoxCPM2 ile izole süreçte Türkçe seslendirme.
+"""VoxCPM2 (yerel) ya da Gemini TTS (bulut) ile izole süreçte Türkçe seslendirme.
 
 Kullanım:
     python uretim/ses.py --metin "Metin..." --ses tts/sesler/01_sicak_derin_erkek.wav --cikti cikti.wav
@@ -21,6 +21,55 @@ import soundfile as sf  # noqa: E402
 from uretim.ortak import ses_metni, sonuc_yaz, temizlik_db  # noqa: E402
 
 MODEL = "openbmb/VoxCPM2"
+# Resmi belge (ai.google.dev › speech-generation, 2026-12-03): Interactions API, Türkçe destekli, 24 kHz mono 16-bit WAV
+GEMINI_TTS_MODEL = "gemini-3.8-flash-tts"
+GEMINI_TTS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+GEMINI_SES = "Kore"
+
+
+class GeminiSes:
+    """VoxCPM ile aynı arayüz (tts_model.sample_rate, generate(text=...)): hattın geri kalanı değişmeden çalışır."""
+
+    class tts_model:  # noqa: N801 — VoxCPM'deki öznitelik adı
+        sample_rate = 24000
+
+    def __init__(self, anahtar, istek=None):
+        import urllib.request
+        self.anahtar = anahtar
+        self._istek = istek or (lambda req: urllib.request.urlopen(req, timeout=120).read())
+
+    def generate(self, text, **_yok_sayilan):  # ses klonlama / cfg / adım bulutta yok
+        import base64
+        import io
+        import urllib.request
+        govde = {
+            "model": GEMINI_TTS_MODEL,
+            "input": [{"type": "user_input", "content": [{"type": "text", "text": text}]}],
+            "response_format": {"type": "audio"},
+            "generation_config": {"speech_config": [{"voice": GEMINI_SES}]},
+        }
+        req = urllib.request.Request(GEMINI_TTS_URL, data=json.dumps(govde).encode("utf-8"), method="POST",
+                                     headers={"x-goog-api-key": self.anahtar, "Content-Type": "application/json"})
+        yanit = json.loads(self._istek(req))
+        sesler = [c for st in yanit.get("steps", []) if st.get("type") == "model_output"
+                  for c in st.get("content", []) if c.get("type") == "audio"]
+        if not sesler:
+            raise RuntimeError("Gemini TTS ses döndürmedi.")
+        wav, sr = sf.read(io.BytesIO(base64.b64decode(sesler[-1]["data"])), dtype="float32")
+        if wav.ndim > 1:
+            wav = wav.mean(axis=1)
+        if sr != self.tts_model.sample_rate:
+            import librosa
+            wav = librosa.resample(wav, orig_sr=sr, target_sr=self.tts_model.sample_rate)
+        return wav
+
+
+def ses_motoru_sec(istenen=None):
+    """'gemini' ya da 'voxcpm'. Boşsa Ayarlar'daki seçim; bulut kapalıysa her zaman yerel."""
+    from uretim.ayarlar import studyo_ayar_oku
+    ayar = studyo_ayar_oku()
+    motor = istenen or ayar.get("ses_motoru") or "voxcpm"
+    return "voxcpm" if ayar.get("bulut_kapali") == "1" else motor
 TELAFFUZ_ESIK = 0.85  # duyulan kelimelerin en az bu kadarı metinde olmalı
 
 
@@ -106,8 +155,9 @@ def ses_uret(
     kontrol=False,
     parca_klasor=None,
     onayli_sesler=None,
+    motor="voxcpm",
 ):
-    """VoxCPM2 ile ses üret; boş satırlarla ayrılmış uzun metinleri parça parça üretip birleştirir."""
+    """VoxCPM2 / Gemini TTS ile ses üret; boş satırlarla ayrılmış uzun metinleri parça parça üretip birleştirir."""
     metin = (metin or "").strip()
     if not metin:
         raise ValueError("Seslendirilecek metin boş.")
@@ -131,7 +181,16 @@ def ses_uret(
     denetci = None
     sr = None
 
-    if gerekli_indeksler:
+    if gerekli_indeksler and motor == "gemini":
+        from uretim.ayarlar import anahtar_oku
+        anahtar = anahtar_oku("GEMINI_API_KEY")
+        if not anahtar:
+            raise RuntimeError("Gemini sesi için GEMINI_API_KEY gerekli (Ayarlar › Yapay zekâ).")
+        model, ses_yolu, stil = GeminiSes(anahtar), None, None  # bulut ses klonlamaz; tek deneme yeter
+        deneme = 1 if not kontrol else min(int(deneme), 2)
+        sr = GeminiSes.tts_model.sample_rate
+        denetci = telaffuz_denetcisi() if kontrol else None
+    elif gerekli_indeksler:
         from voxcpm import VoxCPM
         # Model ana iş parçacığında yüklenir (iş parçacığında torch_cpu.dll çökebiliyor)
         model = VoxCPM.from_pretrained(MODEL, load_denoiser=False)
@@ -217,6 +276,7 @@ def ses_uret(
         "temizlik_db": puan,
         "temiz": puan >= esik_db,
         "ornekleme_hizi": int(sr),
+        "motor": motor,
     }
     print(
         f"Ses hazır: {cikti_yolu} ({sure_sn} sn, {len(parcalar)} parça, {uretim_sn} sn sürdü, {puan} dB)",
@@ -239,6 +299,7 @@ def _argumanlari_oku(argv=None):
     p.add_argument("--esik", type=float, default=45.0, help="Temizlik eşiği (dB)")
     p.add_argument("--kontrol", action="store_true", help="Whisper ile telaffuzu denetle, yanlışsa yeniden oku")
     p.add_argument("--parca-klasor", default=None, help="Her sahnenin ayrı .wav kaydının yazılacağı klasör")
+    p.add_argument("--motor", choices=("voxcpm", "gemini"), default=None, help="Boşsa Ayarlar'daki ses seçimi")
     p.add_argument("--onayli-sesler", default=None, help="Önceden onaylı sahne sesleri JSON haritası ({index: yol})")
     return p.parse_args(argv)
 
@@ -265,5 +326,6 @@ if __name__ == "__main__":
         kontrol=args.kontrol,
         parca_klasor=args.parca_klasor,
         onayli_sesler=onayli,
+        motor=ses_motoru_sec(args.motor),
     )
     sonuc_yaz(bilgi)
