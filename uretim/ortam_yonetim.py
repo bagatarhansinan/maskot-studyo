@@ -235,6 +235,14 @@ def _bilesen_katalogu() -> list[dict]:
             "yollar": [hf / "models--FastVideo--FastWan2.2-TI2V-5B-FullAttn-Diffusers"],
         },
         {
+            "id": "rhubarb",
+            "ad": "Rhubarb Lip Sync (isteğe bağlı ağız senkronu)",
+            "kategori": "ses",
+            "silinebilir": True,
+            "min_vram_gb": 0,
+            "yollar": [Path(KOK) / "motorlar" / "rhubarb"],
+        },
+        {
             "id": "acestep",
             "ad": "ACE-Step 1.5 (Fon Müziği)",
             "kategori": "ses",
@@ -269,6 +277,8 @@ def ortam_ozeti() -> dict:
     for item in _bilesen_katalogu():
         boyut = sum(_klasor_boyutu_bayt(p) for p in item["yollar"])
         mevcut = boyut > 1024 * 1024
+        if item["id"] == "acestep":  # ağırlık tek başına yetmez: kod da gerekir (yoksa İndir düğmesi kodu kurar)
+            mevcut = mevcut and os.path.isdir(os.path.join(ACE_KOK, "acestep"))
         toplam_model_bayt += boyut
         bilesenler.append({
             "id": item["id"],
@@ -347,6 +357,10 @@ INDIRME_MANIFEST = {
                 "secenek": {"local_dir": str(Path(ACE_KOK) / "checkpoints")}},
     "whisper": {"ad": "faster-whisper large-v3-turbo", "repo": "deepdml/faster-whisper-large-v3-turbo-ct2", "boyut_gb": 1.6,
                 "min_vram_gb": 0, "secenek": {}},
+    # İsteğe bağlı: Rhubarb Lip Sync (MIT) — hece bazlı ağız senkronu; Hugging Face değil, GitHub sürüm zip'i
+    "rhubarb": {"ad": "Rhubarb Lip Sync (ağız senkronu)", "tur": "zip", "boyut_gb": 0.05, "min_vram_gb": 0,
+                "url": "https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.13.0/Rhubarb-Lip-Sync-1.13.0-Windows.zip",
+                "secenek": {"local_dir": os.path.join(KOK, "motorlar", "rhubarb")}},
 }
 _INDIRME_SURECLERI: dict = {}  # is_id -> Popen (iptal için)
 
@@ -374,11 +388,42 @@ def indirme_on_kontrol(bilesen_id: str) -> dict:
     }
 
 
+# ACE-Step kodu (MIT): uretim/muzik.py bu yolu ve bu sürümü bekler (acestep.handler / acestep.inference)
+ACE_GIT_URL = "https://github.com/ace-step/ACE-Step-1.5.git"
+ACE_GIT_SURUM = "ca1e85fe9430179831e6bc6be790c332190a3866"
+
+
+def acestep_kod_hazirla(calistir=None) -> list[list[str]]:
+    """Kod yoksa git clone + sabit sürüme checkout; .venv yoksa ve uv varsa `uv sync`. Çalıştırılan komutları döndürür."""
+    import subprocess
+    calistir = calistir or (lambda k, **kw: subprocess.run(k, check=True, **kw))
+    komutlar = []
+    if not os.path.isdir(os.path.join(ACE_KOK, "acestep")):
+        if os.path.isdir(ACE_KOK) and os.listdir(ACE_KOK) and not os.path.isdir(os.path.join(ACE_KOK, ".git")):
+            # yalnız checkpoints/ varsa (ağırlık önce inmiş) git clone boş olmayan klasöre klonlayamaz
+            komutlar += [["git", "-C", ACE_KOK, "init"], ["git", "-C", ACE_KOK, "remote", "add", "origin", ACE_GIT_URL],
+                         ["git", "-C", ACE_KOK, "fetch", "--depth", "1", "origin", ACE_GIT_SURUM]]
+        else:
+            komutlar += [["git", "clone", ACE_GIT_URL, ACE_KOK]]
+        komutlar += [["git", "-C", ACE_KOK, "checkout", "-f", ACE_GIT_SURUM]]
+    if not os.path.isfile(os.path.join(ACE_KOK, ".venv", "Scripts", "python.exe")) and shutil.which("uv"):
+        komutlar += [["uv", "sync", "--directory", ACE_KOK]]
+    for k in komutlar:
+        calistir(k)
+    return komutlar
+
+
 def indirme_komutu(bilesen_id: str) -> list[str]:
     from uretim.ortak import TTS_PY
     m = INDIRME_MANIFEST[bilesen_id]
+    if m.get("tur") == "zip":  # yalnız izinli manifest URL'si; zip içi yol kaçışı (../) reddedilir
+        kod = ("import io,os,sys,zipfile,urllib.request; h=sys.argv[2]; os.makedirs(h,exist_ok=True); "
+               "z=zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(sys.argv[1],timeout=60).read())); "
+               "assert all(not os.path.isabs(n) and '..' not in n.split('/') for n in z.namelist()); z.extractall(h)")
+        return [TTS_PY, "-c", kod, m["url"], m["secenek"]["local_dir"]]
     secenek = json.dumps({"repo_id": m["repo"], **m["secenek"]})
-    kod = "import json,sys; from huggingface_hub import snapshot_download; snapshot_download(**json.loads(sys.argv[1]))"
+    on = "from uretim.ortam_yonetim import acestep_kod_hazirla; acestep_kod_hazirla(); " if bilesen_id == "acestep" else ""
+    kod = on + "import json,sys; from huggingface_hub import snapshot_download; snapshot_download(**json.loads(sys.argv[1]))"
     return [TTS_PY, "-c", kod, secenek]
 
 

@@ -858,6 +858,7 @@ def kurgu_uret(
     odak="tumu",
     mevcut_sahneler=None,
     sahne_indeks=None,
+    sablon=None,
 ):
     """Konudan {'baslik', 'muzik_tarifi', 'sahneler': [...]} döndürür.
 
@@ -885,6 +886,9 @@ def kurgu_uret(
         f"Kullanılabilir maskot pozları: {', '.join(pozlar)}"
     )
     sinematik = mod in ("video", "karma")
+    from uretim import buyume
+    if odak == "tumu":
+        istek += buyume.sablon_istem(sablon)
     if sinematik:
         istek += _gorsel_talimati(motor, ilk_kare_motor=ilk_kare_motor)
 
@@ -907,7 +911,9 @@ def kurgu_uret(
             )
 
     if saglayici == "Sablon":
-        return _anlatim_noktala(duzelt(sablon_kurgu(konu, pozlar, hedef_sure_sn, sinematik), list(pozlar)))
+        iskelet = (buyume.sablon_kurgu(sablon, konu, pozlar, hedef_sure_sn, sinematik) if sablon in buyume.SABLONLAR
+                   else sablon_kurgu(konu, pozlar, hedef_sure_sn, sinematik))
+        return _anlatim_noktala(duzelt(iskelet, list(pozlar)))
     if saglayici not in LLM_SAGLAYICILAR:
         raise ValueError(f"Desteklenmeyen yapay zekâ sağlayıcısı: {saglayici}")
     def saglayici_fn(pr, sm, key):

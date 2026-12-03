@@ -27,6 +27,7 @@ from uretim.ek_motor import sahne_kaynak_coz  # noqa: E402
 from uretim.maskot_gorsel import maskot_katmani  # noqa: E402
 from uretim.ortak import ACE_PY, KOK, TTS_PY, ffmpeg_yolu, hyperframes_yolu, sonuc_oku  # noqa: E402
 from uretim.qa import video_bilgisi  # noqa: E402
+from uretim.buyume import emoji_bul, marka_html_css, sfx_zamanlari  # noqa: E402
 
 DURUM_ONEKI = "DURUM_JSON:"
 
@@ -40,6 +41,20 @@ _SAYI_SOZLERI = dict(zip(
 
 def _durum_yaz(olay, **alanlar):
     print(f"{DURUM_ONEKI}{json.dumps({'olay': olay, **alanlar}, ensure_ascii=False)}", flush=True)
+
+
+def ses_parca_parmak_izi(metin, ses_kaynak, motor):
+    """Ses parçası önbellek anahtarı. VoxCPM'de eski biçim korunur (mevcut önbellekler geçerli kalsın)."""
+    veri = {"metin": metin, "ses": ses_kaynak}
+    if motor and motor != "voxcpm":
+        veri["motor"] = motor
+    return _parmak_izi(veri)
+
+
+def _ses_motoru():
+    from uretim.ayarlar import studyo_ayar_oku
+    ayar = studyo_ayar_oku()
+    return "voxcpm" if ayar.get("bulut_kapali") == "1" else (ayar.get("ses_motoru") or "voxcpm")
 
 
 def _parmak_izi(veri):
@@ -128,6 +143,7 @@ ALTYAZI_STILLERI = {
     "dis_cizgi": "Kalın dış çizgi (arka plansız)",
     "minimal": "Minimal cam",
     "hormozi": "Hormozi vurgu (sarı-kalın)",
+    "emoji": "Emoji + ses efekti",
 }
 
 
@@ -336,18 +352,23 @@ def altyazi_grupla(kelimeler, sahne_kelime_sayilari=None, altyazi_boyut=52, max_
     return sonuc
 
 
-def altyazi_klipleri(kelimeler, parca=3, sahne_kelime_sayilari=None, altyazi_boyut=52):
+def altyazi_klipleri(kelimeler, parca=3, sahne_kelime_sayilari=None, altyazi_boyut=52, emoji=False, gruplar=None):
     """Her altyazı grubu tek klip; konuşulan kelime CSS animasyonuyla (gruba göre gecikmeli) vurgulanır.
 
     Kelime başına ayrı klip yerine grup başına klip: grup her kelimede yeniden 'zıplamaz', zaman çizelgesi sade kalır
     ve HyperFrames 'check' her kelimeyi ayrı satır sanıp okunamaz uyarısı vermez.
     """
-    gruplar = altyazi_grupla(kelimeler, sahne_kelime_sayilari=sahne_kelime_sayilari, altyazi_boyut=altyazi_boyut, max_kelime=max(3, parca))
+    if gruplar is None:
+        gruplar = altyazi_grupla(kelimeler, sahne_kelime_sayilari=sahne_kelime_sayilari, altyazi_boyut=altyazi_boyut, max_kelime=max(3, parca))
     klipler = []
     for gi, grp in enumerate(gruplar):
         sozler = " ".join(
             f'<i style="--a:{kw["bas"] - grp["bas"]:.3f}s;--b:{max(kw["bit"] - kw["bas"], 0.04):.3f}s">{html.escape(kw["w"])}</i>'
             for kw in grp["kelimeler"])
+        emo = next((e for e in map(emoji_bul, (kw["w"] for kw in grp["kelimeler"])) if e), None) if emoji else None
+        if emo:
+            sozler += f' <b class="emo" aria-hidden="true">{emo}</b>'
+
         klipler.append(
             f'<div id="a{gi}" class="clip altyazi" data-start="{grp["bas"]:.3f}" '
             f'data-duration="{max(grp["bit"] - grp["bas"], 0.04):.3f}" data-track-index="3"><span>{sozler}</span></div>'
@@ -500,11 +521,30 @@ def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_
     altyazi_stil_ad = ayar.get("altyazi_stil") if ayar.get("altyazi_stil") in ALTYAZI_STILLERI else "kutu"
     marka_yazi = str(ayar.get("marka_yazi") or "").strip()[:48]
     marka_html = f'<div class="marka-filigran" aria-hidden="true">{html.escape(marka_yazi)}</div>' if marka_yazi else ""
+    emoji_acik = altyazi_stil_ad == "emoji"
+    gruplar = altyazi_grupla(kelimeler, sahne_kelime_sayilari=sahne_kelime_sayilari, altyazi_boyut=altyazi_boyut_val, max_kelime=3)
+    ek, ek_css = marka_html_css(ayar.get("marka_kit"), sure)
+    if ayar.get("marka_kit"):
+        marka_html = ""  # kit logosu filigranın yerini alır (aynı köşede çakışmasın)
+    if emoji_acik:
+        ek_css += ('@font-face { font-family:"Noto Emoji"; src:url("assets/NotoEmoji.ttf"); }' + chr(10) +
+                   '.altyazi .emo { font-family:"Noto Emoji", "Segoe UI Emoji", sans-serif; font-weight:700; display:inline-block;'
+                   ' margin-left:.15em; -webkit-text-stroke:0; color:#fff; animation:emo-gir .3s cubic-bezier(.2,.9,.3,1.4) both; }'
+                   '@keyframes emo-gir { from { transform:scale(.2) rotate(-20deg); opacity:0; } }'
+                   '.stil-emoji .altyazi span { background:transparent !important; border:0 !important; box-shadow:none !important;'
+                   ' color:#fff !important; -webkit-text-stroke:3px #0b1020; paint-order:stroke fill; text-shadow:0 6px 18px rgba(0,0,0,.85); }'
+                   '.stil-emoji { --alt-vurgu:#FFE033; }')
+        if ayar.get("_sfx_hazir"):
+            ek += "".join(f'<audio id="sfx{j}" src="assets/sfx_{ad}.wav" data-start="{t:.3f}" data-duration="0.450" '
+                          f'data-track-index="7" data-volume="0.35"></audio>'
+                          for j, (ad, t) in enumerate(sfx_zamanlari(zamanlar, gruplar)))
 
     return SABLON.format(
         sure=f"{sure:.3f}", mod=mod, tema=tema_ad, anlatim_suresi=f"{sure if anlatim_suresi is None else anlatim_suresi:.3f}",
         sahneler="\n".join(govde),
-        altyazi=altyazi_klipleri(kelimeler, sahne_kelime_sayilari=sahne_kelime_sayilari, altyazi_boyut=altyazi_boyut_val),
+        altyazi=altyazi_klipleri(kelimeler, sahne_kelime_sayilari=sahne_kelime_sayilari, altyazi_boyut=altyazi_boyut_val,
+                                 emoji=emoji_acik, gruplar=gruplar),
+        ek=ek, ek_css=ek_css,
         muzik=muzik,
         marka=marka_html,
         zemin=zemin, kart=kart, yazi=yazi, cizgi=cizgi, vurgu=vurgu_r, mavi=mavi,
@@ -514,6 +554,26 @@ def html_yaz(sahneler, zamanlar, kelimeler, sure, muzik_var, ayar=None, anlatim_
         w=oran["genislik"], h=oran["yukseklik"], data_res=oran["data_res"],
         oran_sinif=oran["sinif"], altyazi_stil=altyazi_stil_ad,
     )
+
+
+def faz3_varliklari(senaryo, varlik):
+    """Emoji yazı tipi, sentetik ses efektleri ve marka logosunu assets/ içine koyar (yoksa sessizce atlar)."""
+    if senaryo.get("altyazi_stil") == "emoji":
+        font = os.path.join(KOK, "arayuz", "fontlar", "NotoEmoji.ttf")
+        if os.path.isfile(font):
+            shutil.copyfile(font, os.path.join(varlik, "NotoEmoji.ttf"))
+        try:
+            for ad in ("whoosh", "pop"):
+                hedef = os.path.join(varlik, f"sfx_{ad}.wav")
+                if not os.path.isfile(hedef):
+                    from uretim.buyume import sfx_komutu
+                    calistir(sfx_komutu(ffmpeg_yolu(), ad, hedef))
+            senaryo["_sfx_hazir"] = True
+        except (RuntimeError, OSError) as hata:
+            print(f"Ses efektleri üretilemedi, efektsiz devam: {hata}", flush=True)
+    logo = (senaryo.get("marka_kit") or {}).get("logo")
+    if logo and os.path.isfile(logo):
+        shutil.copyfile(logo, os.path.join(varlik, "marka_logo.png"))
 
 
 def muzik_ham_yolu(varlik):
@@ -957,6 +1017,10 @@ def sahne_kliplerini_hazirla(
                     from uretim.ek_motor import ses_zarfi
                     try:
                         b_kw["ayar"]["agiz_zarf"] = ses_zarfi(sahne["_ses"], zamanlar[i][0], sure)
+                        from uretim.buyume import rhubarb_vizemleri
+                        vizem = rhubarb_vizemleri(sahne["_ses"], zamanlar[i][0], sure)  # Rhubarb yoksa None
+                        if vizem:
+                            b_kw["ayar"]["agiz_vizem"] = vizem
                     except (OSError, EOFError, ValueError) as hata:
                         print(f"Klip {i+1}: ses zarfı okunamadı, yapay konuşma ritmi kullanılacak ({hata})", flush=True)
                 if sahne.get("_maskot"):
@@ -1251,8 +1315,9 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
         ses_kaynak = os.path.join(KOK, ses_degeri) if not os.path.isabs(ses_degeri) else ses_degeri
         onayli_harita = {}
         ses_fp_harita = {}
+        ses_motoru = _ses_motoru()  # ses.py'ye de açıkça verilir: parmak izi ile üretilen motor aynı olsun
         for i, s in enumerate(sahneler):
-            fp = _parmak_izi({"metin": s["metin"], "ses": ses_kaynak})
+            fp = ses_parca_parmak_izi(s["metin"], ses_kaynak, ses_motoru)
             ses_fp_harita[str(i)] = fp
             # Kullanıcının provada onayladığı kayıt varsa ve parmak izi uyuyorsa onu kullan
             if s.get("onayli_ses") and s.get("onayli_ses_fp") == fp and os.path.isfile(s["onayli_ses"]):
@@ -1280,6 +1345,7 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
             "--adim", ses_adim,
             "--parca-klasor", parca_klasor,
             "--onayli-sesler", onayli_json,
+            "--motor", ses_motoru,
         ]
         bilgi = sonuc_oku(calistir(cmd + (["--kontrol"] if senaryo.get("telaffuz_kontrol", True) else [])))
         assert len(bilgi["parca_sureleri"]) == len(sahneler), "Ses parça sayısı sahne sayısıyla aynı değil"
@@ -1435,6 +1501,7 @@ def uret(senaryo, klasor, yeniden_dene_sahne=None):
     _durum_yaz("asama", asama="montaj", sahne=len(sahneler), toplam=len(sahneler), motor="hyperframes",
                aciklama="Son montaj ve video kaydı yapılıyor")
     print("4/4 Animasyon çiziliyor...", flush=True)
+    faz3_varliklari(senaryo, varlik)
     with open(os.path.join(klasor, "index.html"), "w", encoding="utf-8") as f:
         f.write(html_yaz(sahneler, zamanlar, altyazi_gruplari, sure, muzik_var, senaryo, anlatim_suresi=sure - SON_PAY))
     video = os.path.join(klasor, "video.mp4")
@@ -1640,6 +1707,7 @@ div.maskot .onceki {{ position:absolute; inset:0; animation:son .2s ease-out bot
 .oran-1x1 .maskot-blender-ana {{ bottom:140px; width:680px; height:680px; }}
 .oran-1x1 .maskot-blender-video, .oran-1x1 .maskot-blender-orta, .oran-1x1 .maskot-blender-sol {{ bottom:140px; width:360px; height:360px; }}
 .oran-1x1 .altyazi {{ top:auto !important; bottom:44px !important; }}
+{ek_css}
 </style>
 </head>
 <body class="{mod} tema-{tema} {oran_sinif} stil-{altyazi_stil}">
@@ -1650,6 +1718,7 @@ div.maskot .onceki {{ position:absolute; inset:0; animation:son .2s ease-out bot
 {altyazi}
 <audio id="anlatim" src="assets/anlatim.wav" data-start="0" data-duration="{anlatim_suresi}" data-track-index="5"></audio>
 {muzik}
+{ek}
 </div>
 </body>
 </html>

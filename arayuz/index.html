@@ -26,6 +26,9 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
           <button type="button" data-arac="blender">Blender 3B Stüdyo</button>
           <button type="button" data-arac="serbest">Prompt Atölyesi</button>
           <button type="button" data-arac="maskot">Yeni maskot tasarla</button>
+          <button type="button" data-arac="toplu">Toplu üretim</button>
+          <button type="button" data-arac="shorts">Uzun videodan Shorts</button>
+          <button type="button" data-arac="marka">Marka kiti</button>
         </div>
       </div>
       <button type="button" class="yazi-dugme" id="ayarlar-ac">Ayarlar</button>
@@ -69,6 +72,8 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
         <button type="button" class="cip" data-ornek-konu="Kahve beynimizi aslında nasıl kandırır?">Kahve beyni nasıl etkiler?</button>
         <button type="button" class="cip" data-ornek-konu="Okyanusun en derin yerinde ne var?">Okyanusun en derin yeri</button>
       </div>
+      <label class="alan" for="hizli-sablon"><span class="etiket">Şablon <button class="soru" data-yardim="sablon" aria-label="Yardım: şablon">?</button></span></label>
+      <select id="hizli-sablon" class="sablon-secici"><option value="">Serbest (şablonsuz)</option></select>
       <h2 class="hizli-alt-baslik">Nasıl görünsün?</h2>
       <div class="uretim-turleri hizli-turler" role="group" aria-label="Görünüm">
         <button type="button" class="dugme tur-kart" data-hizli-mod="maskot">
@@ -172,6 +177,10 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
             <span class="etiket">Model (boşsa varsayılan)</span>
             <input type="text" id="kurgu-model" maxlength="120" placeholder="Ör. mistralai/mistral-large-4-1t-a52b, google/gemma-3-12b-it">
           </label>
+          <label class="alan">
+            <span class="etiket">Şablon</span>
+            <select id="kurgu-sablon" class="sablon-secici"><option value="">Serbest (şablonsuz)</option></select>
+          </label>
           <button type="button" class="dugme detay" id="kurgu-metin-yenile">Yalnız metni yenile</button>
           <button type="button" class="dugme detay" id="kurgu-gorsel-yenile">Yalnız görsel tariflerini yenile</button>
           <button type="button" class="dugme" id="turkce-denetle">Türkçe yazım kontrolü</button>
@@ -193,6 +202,23 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
             <button type="button" class="dugme ana" id="turkce-uygula">Önerileri uygula</button>
             <button type="button" class="dugme" id="turkce-kapat">Kapat</button>
           </div>
+        </div>
+        <div class="kutu kanca-kutu" id="kanca-kutu">
+          <h3>Kanca puanı (ilk 3 saniye) <button class="soru" data-yardim="kanca" aria-label="Yardım: kanca puanı">?</button></h3>
+          <p class="not" id="kanca-ozet" role="status">İlk sahneyi yazınca puanı burada görürsün.</p>
+          <div class="satir">
+            <button type="button" class="dugme" id="kanca-puanla">Puanla</button>
+            <button type="button" class="dugme" id="kanca-oner">3 alternatif kanca öner</button>
+          </div>
+          <ul class="kanca-liste" id="kanca-liste" hidden></ul>
+        </div>
+        <div class="kutu komut-kutu">
+          <label class="alan" for="komut-girdi"><span class="etiket">Komutla düzenle <button class="soru" data-yardim="komut" aria-label="Yardım: komutla düzenleme">?</button></span></label>
+          <div class="satir">
+            <input type="text" id="komut-girdi" maxlength="300" placeholder="Ör. 3. sahneyi kısalt · 2. sahneyi sil · 4. sahneyi başa taşı · daha esprili yap">
+            <button type="button" class="dugme" id="komut-uygula">Uygula</button>
+          </div>
+          <p class="not" id="komut-durum" role="status"></p>
         </div>
         <div class="sahne-arac">
           <span id="sure-ozet" class="rozet-yumusak"></span>
@@ -318,7 +344,10 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
             <option value="dis_cizgi">Kalın dış çizgi (arka plansız)</option>
             <option value="minimal">Minimal cam</option>
             <option value="hormozi">Hormozi vurgu (sarı-kalın)</option>
+            <option value="emoji">Emoji + ses efekti</option>
           </select></label>
+        <label class="alan"><span class="etiket">Marka kiti <button class="soru" data-yardim="marka-kit" aria-label="Yardım: marka kiti">?</button></span>
+          <select id="marka-kit"><option value="">Yok</option></select></label>
         <label class="alan"><span class="etiket">Altyazı yeri <button class="soru" data-yardim="altyazi" aria-label="Yardım: altyazı">?</button></span>
           <select id="altyazi-konum"><option value="ust">Üstte</option><option value="orta" selected>Ortada</option><option value="alt">Altta</option></select></label>
         <label class="alan"><span class="etiket">Altyazı boyutu <output id="altyazi-boyut-yazi" class="rozet-yumusak">52 px</output></span>
@@ -413,6 +442,7 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
             <a class="dugme" id="altyazi-indir" download="altyazi.srt" hidden>Altyazıyı indir</a>
             <button class="dugme" id="klasor-ac">📂 Klasörü aç</button>
             <button class="dugme" id="yeni-video">Kurguya dön</button>
+            <button class="dugme" id="ayni-formatta">Aynı formatta 10 tane daha</button>
           </div>
           <div class="yt-paket" id="yt-paket" hidden>
             <div class="yt-paket-bas">
@@ -645,6 +675,50 @@ try { const t = localStorage.getItem("maskot-studyo-taslak-arayuz-tema") || (mat
         <button type="button" class="dugme tehlike" id="maskot-iptal" hidden>Maskot üretimini durdur</button>
       </div>
       </div>
+    <div class="kutu" id="toplu-panel" data-arac-panel="toplu" hidden>
+      <h2>Toplu üretim</h2>
+      <p class="not">Her satıra bir konu yaz ya da CSV yükle (ilk sütun konu). Videolar <b>şu anki ayarlarınla</b> (maskot, ses, görünüm, şablon) sırayla, tek tek üretilir. Uygulamayı kapatsan da sıra kaldığı yerden sürer.</p>
+      <label class="alan" for="toplu-konular"><span class="etiket">Konular (en çok 50)</span></label>
+      <textarea id="toplu-konular" rows="8" placeholder="Arılar nasıl haberleşir?&#10;Kahve beyni nasıl etkiler?"></textarea>
+      <div class="satir">
+        <label class="dugme" for="toplu-csv">CSV yükle</label>
+        <input type="file" id="toplu-csv" accept=".csv,.txt" class="gizli-girdi">
+        <button type="button" class="dugme ana" id="toplu-baslat">Sıraya al ve başlat</button>
+        <button type="button" class="dugme tehlike" id="toplu-iptal" hidden>Toplu üretimi durdur</button>
+        <button type="button" class="dugme" id="toplu-devam" hidden>Kaldığı yerden sürdür</button>
+      </div>
+      <p class="not" id="toplu-durum" role="status"></p>
+      <ol class="toplu-liste" id="toplu-liste"></ol>
+    </div>
+
+    <div class="kutu" id="shorts-panel" data-arac-panel="shorts" hidden>
+      <h2>Uzun videodan Shorts</h2>
+      <p class="not">Uzun bir videonu yükle. Konuşma yazıya dökülür, en ilgi çekici 30-60 saniyelik anlar seçilir, dikey (9:16) kırpılır ve altyazı eklenir. Kırpma ortadan yapılır (yüz takibi yok).</p>
+      <div class="satir">
+        <label class="alan"><span class="etiket">Video (MP4, MOV, MKV, WEBM)</span><input type="file" id="shorts-dosya" accept="video/*"></label>
+        <label class="alan"><span class="etiket">Kaç Short?</span>
+          <select id="shorts-adet"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+        <button type="button" class="dugme ana" id="shorts-baslat">Shorts çıkar</button>
+      </div>
+      <p class="not" id="shorts-durum" role="status"></p>
+      <div id="shorts-sonuc" class="serbest-sonuc"></div>
+    </div>
+
+    <div class="kutu" id="marka-panel" data-arac-panel="marka" hidden>
+      <h2>Marka kiti</h2>
+      <p class="not">Logonu, ana rengini ve yazı tipini bir kez kaydet; Ses ve görünüm adımında "Marka kiti"nden seçince her videoya uygulanır.</p>
+      <div class="ayar-izgara">
+        <label class="alan"><span class="etiket">Kit adı</span><input type="text" id="mk-ad" maxlength="40" placeholder="Ör. Kanalım"></label>
+        <label class="alan"><span class="etiket">Ana renk</span><input type="color" id="mk-renk" value="#d93829"></label>
+        <label class="alan"><span class="etiket">Yazı tipi (bilgisayarındaki)</span><select id="mk-yazi"></select></label>
+        <label class="alan"><span class="etiket">Logo (PNG, en çok 5 MB)</span><input type="file" id="mk-logo" accept="image/png"></label>
+        <label class="alan"><span class="etiket">Giriş kartı yazısı</span><input type="text" id="mk-giris" maxlength="60" placeholder="Ör. Kanalım sunar"></label>
+        <label class="alan"><span class="etiket">Çıkış kartı yazısı</span><input type="text" id="mk-cikis" maxlength="60" placeholder="Ör. Takip etmeyi unutma!"></label>
+      </div>
+      <div class="satir"><button type="button" class="dugme ana" id="mk-kaydet">Kiti kaydet</button></div>
+      <p class="not" id="mk-durum" role="status"></p>
+      <ul class="mk-liste" id="mk-liste"></ul>
+    </div>
     <div class="alt-cubuk"><button class="dugme" data-git="0">← Video oluştur</button><span></span></div>
   </section>
 </main>

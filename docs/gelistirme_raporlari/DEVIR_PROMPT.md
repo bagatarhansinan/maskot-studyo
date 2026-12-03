@@ -8,7 +8,7 @@ Sen bu projede çalışmaya devam edecek bir yapay zekâ asistanısın. Aşağı
 - **Üretim kodu:** `uretim/`. Render HyperFrames (`npx hyperframes@0.9.102`); animasyon yalnız CSS/WAAPI, **GSAP kullanma**.
 - **Donanım:** Windows 11, RTX 4060 Laptop **8 GB VRAM**, 16 GB RAM, Blender 5.3.
 - **Python:** `tts\.venv\Scripts\python.exe`
-- **Testler:** `tts\.venv\Scripts\python.exe -m unittest discover -s tests` → **110/110 geçmeli**. Ayrıca `node --check arayuz/app.js` temiz olmalı.
+- **Testler:** `tts\.venv\Scripts\python.exe -m unittest discover -s tests` → **171/171 geçmeli**. Ayrıca `node --check arayuz/app.js` temiz olmalı.
 - **Modeller:**
   - Ses: VoxCPM2 (TTS, ses klonlama)
   - Altyazı ve telaffuz kontrolü: faster-whisper large-v3-turbo
@@ -18,7 +18,7 @@ Sen bu projede çalışmaya devam edecek bir yapay zekâ asistanısın. Aşağı
   - Blender robot kedi
 
 ## Kesin kurallar
-1. **Lisans:** Yalnız ticari kullanılabilir **MIT / Apache-2.0** bileşen. LTX-Video ve FramePack bu kurala uymuyor. İkisi arayüzde "⚠ Ticari kullanım lisansı kısıtlı" etiketiyle duruyor; kaldırma kararı kullanıcının.
+1. **Lisans:** Yalnız ticari kullanılabilir **MIT / Apache-2.0 / CC0 / OFL** bileşen. LTX-Video ve FramePack bu kurala uymuyor. İkisi arayüzde "⚠ Ticari kullanım lisansı kısıtlı" etiketiyle duruyor; kaldırma kararı kullanıcının.
 2. **Gizli bilgiler:** `.env` içinde API anahtarları var. **Okuma, yazdırma, loglama.**
 3. **Para:** Ücretli bulut API'si çağırma.
 4. **GitHub:** Repo `bagatarhansinan/maskot-studyo` **herkese açık**. Kullanıcı açıkça istemeden push yapma.
@@ -36,19 +36,28 @@ Sen bu projede çalışmaya devam edecek bir yapay zekâ asistanısın. Aşağı
 | 6a55b5a | Blender 3B Stüdyo | Kadraj en-boy oranına göre hesaplanıyor. Gölge kumlanması giderildi. Ağız sesin genliğine göre açılıp kapanıyor (`ek_motor.ses_zarfi`). Şeffaf MOV ProRes 4444 çıktısı. 6 hazır sahne. Zaman aşımı ve "Blender bulunamadı" için Türkçe hata. | 4_blender.md |
 | c4f4844 | Prompt Atölyesi | Anahtarsız kural tabanlı iyileştirme (`prompt_kural_iyilestir`). FLUX'un içindeki Qwen3-4B ile yerel Türkçe→İngilizce çeviri (`uretim/cevir.py`). İstem puanı (`prompt_puanla`). Önce/sonra karşılaştırması, şablonlar, "Kurgudaki sahneye uygula". | 5_prompt_atolyesi.md |
 | 2e2ab3f | FastWan Turbo | `uretim/video.py` içinde `DmdZamanlayici` (3 adım, CFG yok), `--turbo` bayrağı. Sahne başına ~466 sn → ~120 sn. İlk kareye sadakat zayıf olduğu için varsayılan **kapalı**. Ağırlık yoksa seçenek gizleniyor. | 6_fastwan.md |
+| — | Tasarım incelemesi | Kullanıcı yolculuğu, rakip karşılaştırması ve Faz 0-3 yol haritası. | 7_tasarim_incelemesi.md |
+| 7f3c92b | Faz 0 — hızlı düzeltmeler | Kurgu taslağı doğrudan sahnelere + Geri al; anahtarsız kurgu (Ollama → şablon); sade dil (motor adları yalnız Detaylı modda); sekme başlığında ilerleme, bitiş sesi/bildirimi; "ne oldu / ne yapmalı" hata kutusu; erişilebilirlik ve güvenlik düzeltmeleri. | 8_faz0.md |
+| 0576875 | Faz 1 — bilgi mimarisi | Açılış = hızlı yol (`data-bolum="0"`: konu + görünüm + "Video oluştur"); üst menü Video oluştur / Projelerim / Araçlar / Ayarlar; tek "Yapay zekâ" ayarı (`/api/bilgi › llm_saglayicilari`); ilk açılış sihirbazı (Yerel / Karma / Bulut profili). | 9_faz1.md |
+| acb813a | Faz 2 — yerel ve API altyapısı | Gemini TTS (`ses.py --motor`); hafif kurulum (`kurulum.ps1 -Bulut`); uygulama içi indirme yöneticisi (`INDIRME_MANIFEST`, `/api/ortam/indir`); ortak bulut adaptörü (fal + Veo, kalıcı görev); bütçe sınırı ve "bulutu kapat"; LLM yeniden deneme → yedek → şablon. `indir.ps1`/`Panel.bat` silindi. | 10_faz2.md |
+| (commit yok) | Faz 3 — büyüme özellikleri | Faz 2 hataları: ses önbelleği motoru ayırt ediyor, ACE-Step kodu indirme yöneticisinden kuruluyor. Şablon galerisi (6), toplu üretim kuyruğu (`cikti/.kuyruk.json`, kalıcı), emoji + sentetik SFX altyazı (Noto Emoji OFL yerel), kanca puanı, marka kiti (`cikti/marka/`), Rhubarb ağız senkronu (isteğe bağlı, indirilmedi), uzun videodan Shorts, komutla düzenleme. Mantık `uretim/buyume.py`. | 11_faz3.md |
 
 ## Bilinen açıklar / sıradaki işler
 - Video modunda altyazı Blender robotun yüzüne biniyor. Şimdilik "Altyazı yeri: alt" seçilince çözülüyor; kalıcı çözüm altyazıyı otomatik olarak yüzden uzağa yerleştirmek.
 - FastWan Turbo sıcak ışığı griye çekiyor ve ilk kareden kayıyor. Renk sabitleme veya ilk kareye bağlı başlangıç denenebilir.
 - Prompt Atölyesi'nde LLM yolu yalnız sahte yanıtlarla test edildi. Gemini ve NVIDIA'nın ücretsiz katman olduğu doğrulanmadı; doğrulanmadan gerçek çağrı yapma.
 - Yerel çeviri ara sıra hatalı ("demli" → "milk tea"). Ayrıca model her çağrıda yeniden yükleniyor.
-- Blender ağız hareketi yalnız sesin yüksekliğine bakıyor, hecenin şekline değil. Rhubarb (MIT) incelendi ama eklenmedi.
+- Blender ağız hareketi: Rhubarb kuruluysa vizemlerle, değilse sesin yüksekliğiyle. Rhubarb hiç indirilip denenmedi (Ayarlar › Motorlar › İndir).
+- Faz 3 yolları (Shorts uçtan uca, toplu kuyruk gerçek üretimle, LLM kanca/komut/an seçimi) yalnız sahte yanıt ve birim testle denendi.
+- Gemini TTS ve tüm bulut yolları yalnız sahte yanıtla denendi; fiyatlar doğrulanmadı.
 - Test edilmeyenler:
   - 16:9 ve 1:1 karma modu
   - 81 kare ve üzeri Turbo
   - Gerçek bellek taşması (OOM) yolu
   - Bulut motorları (yalnız sahte testle denendi)
 - Arayüzün çoğu API üzerinden test edildi; tarayıcıda tıklayarak uçtan uca bir kontrol yapılmalı.
+- Bilinen konsol hatası: Blender formu `D.bilgi` yüklenmeden çağrılınca TypeError (Faz 3 öncesinden).
+- Faz 3 değişiklikleri commit edilmedi; kullanıcı istemeden commit/push yapma.
 
 ## Çalışma şekli
 - Değişiklikten önce ilgili raporu ve çağıranları oku. En küçük çalışan değişikliği yap.

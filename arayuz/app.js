@@ -4,6 +4,10 @@
 const BEKLENEN_SURUM = "0.4.0";
 
 const YARDIM = {
+  sablon: ["Şablon", "Hazır video kalıbı: sahne sırası, kart türleri ve anlatım tonu. Yapay zekâ bağlıysa kurgu bu kalıba göre yazılır; bağlı değilse kalıbın iskeleti gelir, metinleri sen doldurursun."],
+  kanca: ["Kanca puanı", "İzleyici ilk 3 saniyede kalıp kalmayacağına karar verir. Puan; soru, merak kelimesi, somut sayı, izleyiciye hitap ve kısa ilk cümleye bakar. 'Merhaba, bugün…' gibi girişler puan düşürür. Yapay zekâ bağlıysa 3 alternatif açılış önerilir (bu bir yapay zekâ isteği gönderir); değilse hazır kalıplar gösterilir."],
+  komut: ["Komutla düzenleme", "Kurguyu yazarak değiştir. Yapay zekâ olmadan şu komutlar çalışır: '3. sahneyi kısalt', '2. sahneyi sil', '4. sahneyi başa / sona taşı', '1. sahneyi 3. sıraya taşı'. 'Daha esprili yap' gibi serbest komutlar için yapay zekâ gerekir. Her değişiklik 'Geri al' ile döner."],
+  "marka-kit": ["Marka kiti", "Araçlar › Marka kiti'nde kaydettiğin logo, ana renk, yazı tipi ve giriş/çıkış kartı bu videoya uygulanır. Logo sol üst köşede durur; seçiliyken yazı filigranı gösterilmez."],
   "yedek-saglayici": ["Yedek servis", "Seçili yapay zekâ servisi hata verir ya da yanıt vermezse önce bir kez daha denenir, sonra buradaki servis kullanılır. O da olmazsa hazır şablonla bir iskelet kurulur; metinleri kendin düzenlersin."],
   "ses-motoru": ["Anlatıcı sesi", "Yerel (VoxCPM2): bilgisayarında çalışır, ekran kartı ister, seçtiğin sesi klonlar. Gemini: Google bulutunda çalışır, ekran kartı gerekmez, GEMINI_API_KEY ister; ses klonlamaz, hazır bir Türkçe ses kullanır. Telaffuz kontrolü ikisinde de çalışır."],
   "butce": ["Bütçe sınırı", "Bir videonun tahmini bulut video maliyeti bu tutarı aşarsa üretimden önce onay istenir. Boş bırakırsan sınır yok. Tutarlar tahmindir, gerçek fatura değildir."],
@@ -954,7 +958,7 @@ async function kurguIstegiGonder(odak = "tumu", sahneIndeks = null) {
     const ilk_kare_motor = aktifSahne?.ilk_kare_motor || "flux";
     const sonuc = await api("/api/kurgu", {
       konu, maskot, mod, motor, ilk_kare_motor, saglayici, llm_model, hedef_sure_sn: hedef, odak,
-      mevcut_sahneler: odak !== "tumu" ? D.sahneler : null, sahne_indeks: sahneIndeks,
+      mevcut_sahneler: odak !== "tumu" ? D.sahneler : null, sahne_indeks: sahneIndeks, sablon: D.sablon || null,
     });
     if (odak === "tek_sahne" && sahneIndeks !== null && sonuc.sahneler[0]) {
       const eski = D.sahneler[sahneIndeks];
@@ -1012,7 +1016,7 @@ function taslakAktar() {
   D.secili = 0;
   aiTaslagi = null;
   $("#kurgu-geri-al").hidden = false;
-  cizSahneler(); kareGuncelle(); kaydet();
+  cizSahneler(); kareGuncelle(); kaydet(); kancaPuanla();
 }
 $("#kurgu-geri-al").addEventListener("click", () => {
   if (!geriAlYedek) return;
@@ -1020,7 +1024,7 @@ $("#kurgu-geri-al").addEventListener("click", () => {
   geriAlYedek = null;
   $("#kurgu-geri-al").hidden = true; $("#kurgu-taslak-icerik").hidden = true;
   $("#kurgu-ai-durum").textContent = "Önceki sahneler geri getirildi.";
-  cizSahneler(); kareGuncelle(); kaydet();
+  cizSahneler(); kareGuncelle(); kaydet(); kancaPuanla();
 });
 function konuUyarisi(konu, kurguKonu) {
   const k = (konu || "").trim();
@@ -1091,6 +1095,7 @@ function gorunum() {
     altyazi_boyut: D.altyaziBoyut,
     altyazi_stil: D.altyaziStil || "kutu",
     marka_yazi: D.markaYazi || "",
+    marka_kit: D.markaKit || "",
     maskot_konum: D.maskotKonum,
     fps: Number(D.fps || 30),
     ducking: D.ducking !== false,
@@ -1768,6 +1773,15 @@ $("#klasor-ac").addEventListener("click", async () => {
   try { await api("/api/klasor-ac", { klasor: D.sonKlasor }); } catch (err) { bildir(err.message, true); }
 });
 $("#yeni-video").addEventListener("click", () => { uretGorunum("hazir"); adimaGit(2); });
+$("#ayni-formatta").addEventListener("click", async () => {
+  try {
+    const r = await api(`/api/kuyruk/oner?konu=${encodeURIComponent(D.konu || "")}`);
+    D.arac = "toplu"; adimaGit(5);
+    $("#toplu-konular").value = r.konular.join("\n");
+    $("#toplu-konular").focus();
+    bildir("Konuları düzenle, sonra 'Sıraya al ve başlat'a bas. Videolar şu anki ayarlarla üretilir.");
+  } catch (err) { bildir(err.message, true); }
+});
 
 let etiketSayac = 0;
 function etiketleriAyir(kok) {
@@ -1916,9 +1930,12 @@ $("#hizli-olustur").addEventListener("click", async () => {
   uretimBaslat("yeni", null, null, null);
 });
 
-const ARAC_ADLARI = { blender: "Blender 3B Stüdyo", serbest: "Prompt Atölyesi", maskot: "Yeni maskot tasarla" };
+const ARAC_ADLARI = { blender: "Blender 3B Stüdyo", serbest: "Prompt Atölyesi", maskot: "Yeni maskot tasarla",
+  toplu: "Toplu üretim", shorts: "Uzun videodan Shorts", marka: "Marka kiti" };
 function aracCiz() {
   $$("[data-arac-panel]").forEach((p) => (p.hidden = p.dataset.aracPanel !== D.arac));
+  if (D.arac === "toplu") topluYenile();
+  if (D.arac === "marka") markaKitleriCiz();
   if (D.arac === "blender" && typeof window._blenderFormYenile === "function") window._blenderFormYenile();
 }
 function aracMenuKapat() { $("#araclar-menu").hidden = true; $("#araclar-ac").setAttribute("aria-expanded", "false"); }
@@ -2015,7 +2032,7 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
 
   $("#detay-modu").checked = !!detay;
   document.body.classList.toggle("detayli", !!detay);
-  cizMaskotlar(); modCiz(); llmSecicileriDoldur();
+  cizMaskotlar(); modCiz(); llmSecicileriDoldur(); faz3Hazirla();
   adimaGit(0);
 
   const baglanId = D.bilgi.aktif_is || isId;
@@ -2360,7 +2377,7 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
             <small>${esc(b.uyum)}${b.not ? ` · ${esc(b.not)}` : ""}</small>
           </div>
           <div class="modal-satir-eylem">
-            ${b.indir_gb && b.boyut_gb < b.indir_gb * 0.9 ? `<button type="button" class="dugme kucuk" data-bilesen-indir="${esc(b.id)}">${b.kurulu ? "İndirmeye devam et" : "İndir"} (~${b.indir_gb} GB)</button>` : ""}
+            ${b.indir_gb && (b.boyut_gb < b.indir_gb * 0.9 || !b.kurulu) ? `<button type="button" class="dugme kucuk" data-bilesen-indir="${esc(b.id)}">${b.kurulu ? "İndirmeye devam et" : "İndir"} (~${b.indir_gb} GB)</button>` : ""}
             ${b.silinebilir ? `<button type="button" class="dugme tehlike kucuk" data-bilesen-sil="${esc(b.id)}">Ağırlığı sil</button>` : ""}
           </div>
           <div class="indirme-ilerleme" data-indirme-kutu="${esc(b.id)}" role="status" aria-live="polite" hidden>
@@ -3122,3 +3139,189 @@ $("#ayar-llm-model").addEventListener("input", (e) => { D.llmModel = e.target.va
     gorunumCanliYenile();
   }, 700);
 })();
+
+
+// ── Faz 3: şablon, kanca puanı, komutla düzenleme, marka kiti, toplu üretim, uzun videodan Shorts ─────
+function faz3Hazirla() {
+  const sablonlar = D.bilgi.sablonlar || [];
+  $$(".sablon-secici").forEach((sel) => {
+    sel.replaceChildren(new Option("Serbest (şablonsuz)", ""), ...sablonlar.map((x) => new Option(`${x.ad} — ${x.aciklama}`, x.id)));
+    sel.value = D.sablon || "";
+    sel.addEventListener("change", (e) => {
+      D.sablon = e.target.value; kaydet();
+      $$(".sablon-secici").forEach((o) => { if (o !== e.target) o.value = D.sablon; });
+    });
+  });
+  markaKitSeciciDoldur();
+  kancaPuanla();
+  api("/api/kuyruk").then((k) => { if (k.durum === "calisiyor") bildir("Toplu üretim sürüyor (Araçlar › Toplu üretim)."); }).catch(() => {});
+}
+
+// Kanca puanı (kural, anında) + alternatifler
+let kancaSayac = null;
+async function kancaPuanla(alternatif = false) {
+  const metin = D.sahneler[0]?.metin?.trim();
+  const ozet = $("#kanca-ozet"), liste = $("#kanca-liste");
+  if (!metin) { ozet.textContent = "İlk sahneyi yazınca puanı burada görürsün."; liste.hidden = true; return; }
+  if (alternatif) ozet.textContent = "Alternatifler hazırlanıyor…";
+  try {
+    const r = await api("/api/kanca", { metin, konu: D.konu, alternatif, saglayici: D.llmSaglayici });
+    const p = r.puan;
+    ozet.innerHTML = `<span class="kanca-puan ${p.puan >= 70 ? "guclu" : p.puan < 45 ? "zayif" : ""}">${p.puan}/100 · ${esc(p.etiket)}</span>`
+      + (p.oneriler.length ? ` — ${p.oneriler.map(esc).join(" ")}` : "");
+    if (!alternatif) return;
+    liste.replaceChildren(...r.alternatifler.map((a) => {
+      const li = document.createElement("li");
+      li.innerHTML = `<span class="kanca-puan">${a.puan}</span> <span>${esc(a.metin)}</span>`;
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "dugme kucuk"; b.textContent = "İlk sahneye koy";
+      b.setAttribute("aria-label", `İlk sahneye koy: ${a.metin}`);
+      b.addEventListener("click", () => {
+        geriAlYedek = { sahneler: structuredClone(D.sahneler), secili: D.secili, kurguKonu: D.kurguKonu };
+        $("#kurgu-geri-al").hidden = false;
+        D.sahneler[0].metin = a.metin; cizSahneler(); kareGuncelle(); kaydet(); kancaPuanla();
+        bildir("Yeni kanca ilk sahneye kondu. 'Geri al' ile dönebilirsin.");
+      });
+      li.append(b);
+      return li;
+    }));
+    liste.hidden = false;
+    ozet.insertAdjacentText("beforeend", r.kaynak === "kural" ? " · Öneriler hazır kalıplardan." : ` · Öneriler: ${r.kaynak}.`);
+  } catch (err) { ozet.textContent = err.message; }
+}
+$("#kanca-puanla").addEventListener("click", () => kancaPuanla());
+$("#kanca-oner").addEventListener("click", () => kancaPuanla(true));
+$("#sahneler").addEventListener("input", () => { clearTimeout(kancaSayac); kancaSayac = setTimeout(() => kancaPuanla(), 800); });
+
+// Komutla düzenleme
+async function komutUygula() {
+  const komut = $("#komut-girdi").value.trim(), durum = $("#komut-durum");
+  if (!komut) { durum.textContent = "Bir komut yaz. Ör. 3. sahneyi kısalt"; $("#komut-girdi").focus(); return; }
+  $("#komut-uygula").disabled = true; durum.textContent = "Uygulanıyor…";
+  try {
+    const r = await api("/api/komut", { komut, sahneler: D.sahneler, maskot: D.maskot, saglayici: D.llmSaglayici });
+    geriAlYedek = { sahneler: structuredClone(D.sahneler), secili: D.secili, kurguKonu: D.kurguKonu };
+    $("#kurgu-geri-al").hidden = false;
+    D.sahneler = r.sahneler; D.secili = Math.min(D.secili, D.sahneler.length - 1);
+    cizSahneler(); kareGuncelle(); kaydet(); kancaPuanla();
+    durum.textContent = `${r.mesaj} 'Geri al' ile dönebilirsin.`;
+    $("#komut-girdi").value = "";
+  } catch (err) { durum.textContent = err.message; }
+  finally { $("#komut-uygula").disabled = false; }
+}
+$("#komut-uygula").addEventListener("click", komutUygula);
+$("#komut-girdi").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); komutUygula(); } });
+
+// Marka kiti
+async function markaKitSeciciDoldur() {
+  try {
+    const r = await api("/api/marka-kitleri");
+    const sel = $("#marka-kit");
+    sel.replaceChildren(new Option("Yok", ""), ...r.kitler.map((k) => new Option(k.ad, k.id)));
+    if (!r.kitler.some((k) => k.id === D.markaKit)) D.markaKit = "";
+    sel.value = D.markaKit || "";
+    $("#mk-yazi").replaceChildren(...r.yazi_tipleri.map((y) => new Option(y === "varsayilan" ? "Varsayılan (Roboto)" : y[0].toUpperCase() + y.slice(1), y)));
+    return r;
+  } catch { return { kitler: [] }; }
+}
+$("#marka-kit").addEventListener("change", (e) => { D.markaKit = e.target.value; kaydet(); });
+async function markaKitleriCiz() {
+  const r = await markaKitSeciciDoldur();
+  $("#mk-liste").replaceChildren(...r.kitler.map((k) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="mk-renk" style="background:${esc(k.renk)}" aria-hidden="true"></span>`
+      + (k.logo_url ? `<img src="${esc(k.logo_url)}" alt="">` : "") + `<strong>${esc(k.ad)}</strong>`;
+    const sil = document.createElement("button");
+    sil.type = "button"; sil.className = "dugme kucuk tehlike"; sil.textContent = "Sil";
+    sil.setAttribute("aria-label", `${k.ad} kitini sil`);
+    sil.addEventListener("click", async () => {
+      if (!confirm(`"${k.ad}" marka kiti silinsin mi? (Logo dosyası klasörde kalır.)`)) return;
+      await api(`/api/marka-kitleri/${encodeURIComponent(k.id)}`, undefined, "DELETE");
+      markaKitleriCiz();
+    });
+    li.append(sil);
+    return li;
+  }));
+}
+$("#mk-kaydet").addEventListener("click", async () => {
+  const durum = $("#mk-durum");
+  try {
+    let logo = "";
+    const dosya = $("#mk-logo").files[0];
+    if (dosya) { const fd = new FormData(); fd.append("dosya", dosya); logo = (await api("/api/marka-logo", fd)).yol; }
+    const kit = await api("/api/marka-kitleri", {
+      ad: $("#mk-ad").value, renk: $("#mk-renk").value, yazi_tipi: $("#mk-yazi").value, logo,
+      giris: $("#mk-giris").value, cikis: $("#mk-cikis").value,
+    });
+    durum.textContent = `"${kit.ad}" kaydedildi. Ses ve görünüm adımında "Marka kiti"nden seçebilirsin.`;
+    markaKitleriCiz();
+  } catch (err) { durum.textContent = err.message; }
+});
+
+// Toplu üretim kuyruğu
+let topluSayac = null;
+const TOPLU_DURUM = { bekliyor: "Sırada", calisiyor: "Üretiliyor…", bitti: "Hazır", hata: "Hata", iptal: "Durduruldu" };
+async function topluYenile() {
+  clearTimeout(topluSayac);
+  let k;
+  try { k = await api("/api/kuyruk"); } catch (err) { $("#toplu-durum").textContent = err.message; return; }
+  const bitenSay = k.ogeler.filter((o) => o.durum === "bitti").length;
+  const suruyor = k.durum === "calisiyor";
+  $("#toplu-durum").textContent = k.ogeler.length
+    ? `${bitenSay}/${k.ogeler.length} video hazır${suruyor ? " · sürüyor" : k.durum === "iptal" ? " · durduruldu" : ""}`
+    : "Henüz toplu üretim yok.";
+  $("#toplu-iptal").hidden = !suruyor;
+  $("#toplu-devam").hidden = suruyor || !k.ogeler.some((o) => ["bekliyor", "iptal"].includes(o.durum));
+  $("#toplu-baslat").disabled = suruyor;
+  $("#toplu-liste").replaceChildren(...k.ogeler.map((o) => {
+    const li = document.createElement("li");
+    li.innerHTML = `${esc(o.konu)} <small>· ${TOPLU_DURUM[o.durum] || esc(o.durum)}</small>`
+      + (o.video ? ` <a href="${esc(o.video)}" target="_blank" rel="noopener">İzle</a>` : "")
+      + (o.hata ? ` <small class="hata">${esc(o.hata)}</small>` : "");
+    return li;
+  }));
+  if (suruyor && D.arac === "toplu" && !document.querySelector('[data-bolum="5"]').hidden) topluSayac = setTimeout(topluYenile, 3000);
+}
+$("#toplu-csv").addEventListener("change", async (e) => {
+  const f = e.target.files[0];
+  if (f) $("#toplu-konular").value = (await f.text()).slice(0, 20000);
+});
+$("#toplu-baslat").addEventListener("click", async () => {
+  const konular = $("#toplu-konular").value.trim();
+  if (!konular) { $("#toplu-durum").textContent = "Önce konuları yaz (her satıra bir konu)."; $("#toplu-konular").focus(); return; }
+  const { konu, sahneler, ...uret } = senaryo();
+  const format = {
+    kurgu: { maskot: D.maskot, mod: uret.mod, motor: D.varsayilanMotor || "wan", saglayici: D.llmSaglayici || "Gemini",
+             llm_model: D.llmModel || null, hedef_sure_sn: D.hedefSure || 45, sablon: D.sablon || null },
+    uret: { ...uret, cikti_kok: (D.ciktiKok || "").trim() || null },
+  };
+  try { await api("/api/kuyruk", { konular, format }); bildir("Toplu üretim başladı."); topluYenile(); }
+  catch (err) { $("#toplu-durum").textContent = err.message; }
+});
+$("#toplu-iptal").addEventListener("click", async () => {
+  if (!confirm("Toplu üretim durdurulsun mu? Süren video da iptal edilir; hazır videolar kalır.")) return;
+  try { await api("/api/kuyruk/iptal", {}); topluYenile(); } catch (err) { bildir(err.message, true); }
+});
+$("#toplu-devam").addEventListener("click", async () => {
+  try { await api("/api/kuyruk/devam", {}); topluYenile(); } catch (err) { $("#toplu-durum").textContent = err.message; }
+});
+
+// Uzun videodan Shorts
+$("#shorts-baslat").addEventListener("click", async () => {
+  const dosya = $("#shorts-dosya").files[0], durum = $("#shorts-durum"), dugme = $("#shorts-baslat");
+  if (!dosya) { durum.textContent = "Önce bir video seç."; $("#shorts-dosya").focus(); return; }
+  dugme.disabled = true;
+  try {
+    durum.textContent = "Video yükleniyor…";
+    const fd = new FormData(); fd.append("dosya", dosya);
+    const y = await api("/api/shorts-yukle", fd);
+    const { id } = await api("/api/shorts", { yol: y.yol, adet: Number($("#shorts-adet").value), saglayici: D.llmSaglayici });
+    const is = await isBekle(id, (x) => { durum.textContent = x.asama_aciklama || "Çalışıyor…"; });
+    if (is.durum !== "bitti") throw new Error(is.hata || "Shorts çıkarılamadı.");
+    durum.textContent = `${is.sonuc.videolar.length} Short hazır (seçim: ${is.sonuc.kaynak === "kural" ? "kural" : is.sonuc.kaynak}). Kaydedildi: ${is.sonuc.klasor}`;
+    $("#shorts-sonuc").innerHTML = is.sonuc.videolar.map((v, i) =>
+      `<figure><video src="${esc(v.video)}" controls playsinline preload="metadata" aria-label="Short ${i + 1}" style="max-height:420px"></video>`
+      + `<figcaption>${i + 1}. ${sureYaz(v.bas)} – ${sureYaz(v.bit)} · ${esc(v.neden)} · <a href="${esc(v.video)}" download>İndir</a></figcaption></figure>`).join("");
+  } catch (err) { durum.textContent = err.message; }
+  finally { dugme.disabled = false; }
+});

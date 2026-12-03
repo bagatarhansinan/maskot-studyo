@@ -42,6 +42,8 @@ ornek = max(4, min(64, int(cfg.get("ornek") or 16)))
 zaman_siniri = float(cfg.get("zaman_siniri") or 0)
 # Ağız/konuşma zarfı: kare başına 0..1 (24 fps). Yoksa "konusma" hareketinde hece ritminde yapay zarf.
 agiz_zarf = [max(0.0, min(1.0, float(x))) for x in (cfg.get("agiz_zarf") or [])][:2000]
+# Rhubarb vizemleri (isteğe bağlı): kare başına [genişlik, açıklık]; varsa genlik zarfı yerine ağız şeklini sürer
+agiz_vizem = [(float(v[0]), float(v[1])) for v in (cfg.get("agiz_vizem") or [])][:2000]
 
 
 def _renk_coz(val, varsayilan):
@@ -313,7 +315,11 @@ else:
         add_mesh("AgizIc", "sphere", (0, 0, 0), (0.17, 0.06, 0.12), m_agiz, parent=agiz)
         add_mesh("Dil", "sphere", (0, -0.03, -0.06), (0.10, 0.04, 0.05), m_tongue, parent=agiz)
         for frame in range(1, scene.frame_end + 1):
-            agiz.scale = (0.85 + 0.25 * zarf(frame), 1.0, 0.12 + 0.88 * zarf(frame))
+            if agiz_vizem:
+                gx, gz = agiz_vizem[min(len(agiz_vizem) - 1, frame - 1)]
+                agiz.scale = (gx, 1.0, 0.12 + 0.88 * gz)
+            else:
+                agiz.scale = (0.85 + 0.25 * zarf(frame), 1.0, 0.12 + 0.88 * zarf(frame))
             agiz.keyframe_insert("scale", frame=frame)
     else:
         for dx, dz in ((-0.09, -0.30), (-0.04, -0.33), (0.0, -0.29), (0.04, -0.33), (0.09, -0.30)):

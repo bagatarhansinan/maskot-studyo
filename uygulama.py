@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import soundfile as sf
-from uretim import ayarlar, kurgu, ortam_yonetim
+from uretim import ayarlar, buyume, kurgu, ortam_yonetim
 from uretim import studyo_cekirdek as P
 from uretim.anlatim import (
     ALTYAZI_KONUM,
@@ -39,6 +39,8 @@ from uretim.anlatim import (
     TEMALAR,
     _onbellek_oku,
     _parmak_izi,
+    _ses_motoru,
+    ses_parca_parmak_izi,
     altyazi_grupla,
     hizala,
     html_yaz,
@@ -400,6 +402,7 @@ def senaryo_dogrula(g):
         "altyazi_boyut": min(80, max(36, int(gorunum.get("altyazi_boyut") or 52))),
         "altyazi_stil": altyazi_stil,
         "marka_yazi": marka_yazi,
+        "marka_kit": buyume.marka_kit_bul(_metin(gorunum.get("marka_kit") or g.get("marka_kit"), 20)),
         "maskot_konum": gorunum.get("maskot_konum") if gorunum.get("maskot_konum") in ("sag", "sol") else "orta",
         "fps": 24 if int(gorunum.get("fps") or g.get("fps") or 30) == 24 else 30,
         "ducking": bool(gorunum.get("ducking", g.get("ducking", True))),
@@ -505,7 +508,7 @@ def uretim_plani_olustur(senaryo, islem_turu="yeni", proje_klasor=None, yeniden_
 
     for i, s in enumerate(sahneler):
         cozum = sahne_kaynak_coz(s, mod, varsayilan_motor)
-        ses_fp = _parmak_izi({"metin": s["metin"], "ses": ses_kaynak})
+        ses_fp = ses_parca_parmak_izi(s["metin"], ses_kaynak, _ses_motoru())
         onayli_var = bool(s.get("onayli_ses") and s.get("onayli_ses_fp") == ses_fp and os.path.isfile(s["onayli_ses"]))
         onbellek_ses_var = bool(
             etkin_klasor and onbellek.get("ses", {}).get(str(i)) == ses_fp
@@ -1119,6 +1122,9 @@ def bilgi():
                              for pr in ("Yerel", "Bulut", "Karma")},
         "bu_ay_harcama": bu_ay_harcama(),
         "cop_kutusu": send2trash is not None,
+        "sablonlar": buyume.sablon_listesi(),
+        "yazi_tipleri": list(buyume.YAZI_TIPLERI),
+        "rhubarb_var": bool(buyume.rhubarb_yolu()),
     }
 
 
@@ -1410,6 +1416,7 @@ class KurguIstegi(BaseModel):
     odak: Literal["tumu", "metin", "gorsel", "tek_sahne"] = "tumu"
     mevcut_sahneler: list[dict] | None = None
     sahne_indeks: int | None = Field(default=None, ge=0)
+    sablon: str | None = Field(default=None, max_length=40)
 
 
 @app.post("/api/kurgu")
@@ -1467,6 +1474,7 @@ def kurgu_tasarla(g: KurguIstegi, x_kurgu_anahtari: str = Header(default="")):
             odak=g.odak,
             mevcut_sahneler=g.mevcut_sahneler,
             sahne_indeks=g.sahne_indeks,
+            sablon=g.sablon if g.sablon in buyume.SABLONLAR else None,
         )
 
     try:
@@ -2462,6 +2470,287 @@ def _mevcut_sunucu_denetle(port):
     return {"calisiyor": False}
 
 
+# ── Faz 3: şablon, kanca, komut, marka kiti, toplu kuyruk, uzun videodan Shorts ─────────────────────
+def _llm_hazir(saglayici):
+    """Anahtarı kayıtlı (ya da anahtar istemeyen) sağlayıcı; yoksa çalışan Ollama; o da yoksa None (kural yolu)."""
+    sag = saglayici if saglayici in kurgu.LLM_SAGLAYICILAR else (ayarlar.studyo_ayar_oku().get("llm_saglayici") or "Gemini")
+    bilgi = kurgu.LLM_SAGLAYICILAR.get(sag) or {}
+    if bilgi and (not bilgi.get("anahtar_gerekli") or (bilgi.get("anahtar") and kurgu.anahtar_oku(bilgi["anahtar"]))):
+        if sag != "Ollama" or kurgu.ollama_modeli():
+            return sag, None
+    ollama = kurgu.ollama_modeli()
+    return ("Ollama", ollama) if ollama else None
+
+
+@app.post("/api/kanca")
+def kanca(g: dict = Body(...)):
+    """İlk sahne için kural puanı + 3 alternatif (LLM varsa ondan, yoksa kalıp)."""
+    metin = _metin(g.get("metin"), 400)
+    konu = _metin(g.get("konu"), 80)
+    if not metin:
+        raise HTTPException(400, "İlk sahnenin metni boş.")
+    sonuc = {"puan": buyume.kanca_puani(metin), "kaynak": "kural", "alternatifler": []}
+    if g.get("alternatif"):
+        llm = _llm_hazir(g.get("saglayici"))
+        if llm:
+            try:
+                ham = kurgu.llm_cagir(llm[0], buyume.kanca_istemi(konu, metin), buyume.KANCA_SEMA, model=llm[1])
+                alt = [_metin(k, 160) for k in (ham.get("kancalar") or []) if _metin(k, 160)][:3]
+                if alt:
+                    sonuc.update(kaynak=llm[0], alternatifler=sorted(
+                        ({"metin": a, **buyume.kanca_puani(a)} for a in alt), key=lambda x: -x["puan"]))
+            except Exception as err:  # LLM düşerse kural kalıplarına dön
+                sonuc["not"] = f"{llm[0]} yanıt vermedi ({str(err)[:80]}); kalıp öneriler gösteriliyor."
+        if not sonuc["alternatifler"]:
+            sonuc["alternatifler"] = buyume.kanca_alternatifleri_kural(konu, metin)
+    return sonuc
+
+
+@app.post("/api/komut")
+def komutla_duzenle(g: dict = Body(...)):
+    """Kurgu komutu: LLM varsa sahne JSON'unu düzenler; yoksa kısalt/sil/taşı kuralları."""
+    komut = _metin(g.get("komut"), 300)
+    sahneler = g.get("sahneler")
+    if not komut or not isinstance(sahneler, list) or not sahneler or len(sahneler) > 40:
+        raise HTTPException(400, "Bir komut yaz ve kurguda en az bir sahne olsun.")
+    try:
+        yeni, mesaj = buyume.komut_kural(sahneler, komut)
+    except ValueError as err:
+        raise HTTPException(400, str(err))
+    if yeni is not None:
+        return {"sahneler": yeni, "mesaj": mesaj, "kaynak": "kural"}
+    llm = _llm_hazir(g.get("saglayici"))
+    if not llm:
+        raise HTTPException(400, mesaj + " (Yapay zekâ bağlı değil; esprili yap gibi serbest komutlar için Ayarlar'dan bağla.)")
+    maskot = g.get("maskot") if g.get("maskot") in P.maskot_klasorleri() else None
+    pozlar = P.maskot_pozlari(maskot) if maskot else ["anlatiyor"]
+    try:
+        ham = kurgu.llm_cagir(llm[0], buyume.komut_istemi(
+            [{"metin": s.get("metin", ""), "poz": s.get("poz", ""), "kart_turu": (s.get("kart") or {}).get("tur", "baslik"),
+              "kart_icerigi": " | ".join(str(v if not isinstance(v, list) else " | ".join(v))
+                                         for k, v in (s.get("kart") or {}).items() if k != "tur")} for s in sahneler], komut),
+            kurgu.sema(pozlar), model=llm[1])
+        temiz = kurgu.duzelt(ham, list(pozlar))
+    except Exception as err:
+        raise HTTPException(502, f"{llm[0]} komutu uygulayamadı ({str(err)[:120]}).")
+    yeni = []
+    for i, s in enumerate(temiz["sahneler"]):
+        eski = sahneler[i] if i < len(sahneler) else {}
+        yeni.append({**eski, "metin": s["metin"], "poz": s["poz"], "kart": kart_coz(s["kart_turu"], s["kart_icerigi"])})
+    return {"sahneler": yeni, "mesaj": f"Komut uygulandı ({llm[0]}).", "kaynak": llm[0]}
+
+
+@app.get("/api/marka-kitleri")
+def marka_kitleri_listele():
+    return {"kitler": [{**k, "logo_url": url(k["logo"]) if k.get("logo") else None} for k in buyume.marka_kitleri()],
+            "yazi_tipleri": list(buyume.YAZI_TIPLERI)}
+
+
+@app.post("/api/marka-kitleri")
+def marka_kiti_kaydet(g: dict = Body(...)):
+    try:
+        return buyume.marka_kit_kaydet(g)
+    except ValueError as err:
+        raise HTTPException(400, str(err))
+
+
+@app.delete("/api/marka-kitleri/{kit_id}")
+def marka_kiti_sil(kit_id: str):
+    if not buyume.marka_kit_sil(kit_id):
+        raise HTTPException(404, "Marka kiti bulunamadı.")
+    return {"tamam": True}
+
+
+@app.post("/api/marka-logo")
+def marka_logo_yukle(dosya_: UploadFile = File(..., alias="dosya")):
+    veri = dosya_.file.read(5 * 1024 * 1024 + 1)
+    if len(veri) > 5 * 1024 * 1024 or not veri.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise HTTPException(400, "Logo en fazla 5 MB'lık bir PNG olmalı (şeffaf arka plan önerilir).")
+    os.makedirs(buyume.MARKA_KLASOR, exist_ok=True)
+    yol = os.path.join(buyume.MARKA_KLASOR, f"logo_{uuid.uuid4().hex[:10]}.png")
+    with open(yol, "xb") as f:
+        f.write(veri)
+    return {"yol": yol, "url": url(yol)}
+
+
+_KUYRUK = {"thread": None, "iptal": threading.Event()}
+
+
+def _kuyruk_isci(bekle=3.0):
+    """Kuyruktaki konuları sırayla üretir. Tek GPU kuralı: başka iş sürerken bekler, kendi işi bitmeden yenisini açmaz."""
+    while not _KUYRUK["iptal"].is_set():
+        k = buyume.kuyruk_oku()
+        oge = next((o for o in k["ogeler"] if o["durum"] == "bekliyor"), None) if k["durum"] == "calisiyor" else None
+        if oge is None:
+            if k["durum"] == "calisiyor":
+                k["durum"] = "bitti"
+                buyume.kuyruk_yaz(k)
+            return
+        if P._GPU_KILIDI.locked():
+            time.sleep(bekle)
+            continue
+        fmt = k["format"] or {}
+        try:
+            taslak = kurgu_tasarla(KurguIstegi(konu=oge["konu"], **(fmt.get("kurgu") or {})), x_kurgu_anahtari="")
+            yanit = uret({**(fmt.get("uret") or {}), "konu": oge["konu"], "sahneler": taslak["sahneler"],
+                          "islem_turu": "yeni", "proje_klasor": None})
+            if isinstance(yanit, JSONResponse):
+                raise RuntimeError(json.loads(yanit.body).get("detail") or "Üretim başlatılamadı.")
+            oge.update(durum="calisiyor", is_id=yanit["id"])
+            buyume.kuyruk_yaz(k)
+            while (is_ := ISLER.get(yanit["id"])) and is_["durum"] == "calisiyor":
+                if _KUYRUK["iptal"].is_set():
+                    P._iptal_et()
+                time.sleep(bekle)
+            is_ = ISLER.get(yanit["id"]) or {}
+            oge.update(durum={"bitti": "bitti", "iptal": "iptal"}.get(is_.get("durum"), "hata"),
+                       hata=is_.get("hata"), video=(is_.get("sonuc") or {}).get("video"))
+        except HTTPException as err:
+            if err.status_code == 409 and "başka bir üretim" in str(err.detail):
+                continue  # kilidi o an başkası aldı: sırayı bozmadan yeniden dene
+            oge.update(durum="hata", hata=str(err.detail)[:300])
+        except Exception as err:
+            oge.update(durum="hata", hata=str(err)[:300])
+        k2 = buyume.kuyruk_oku()  # bu arada iptal edildiyse durumu koru
+        k["durum"] = k2["durum"] if k2["durum"] == "iptal" else k["durum"]
+        buyume.kuyruk_yaz(k)
+
+
+def kuyruk_isci_baslat():
+    if _KUYRUK["thread"] and _KUYRUK["thread"].is_alive():
+        return False
+    _KUYRUK["iptal"].clear()
+    _KUYRUK["thread"] = threading.Thread(target=_kuyruk_isci, daemon=True)
+    _KUYRUK["thread"].start()
+    return True
+
+
+@app.get("/api/kuyruk")
+def kuyruk_durumu():
+    k = buyume.kuyruk_oku()
+    return {**k, "isci_calisiyor": bool(_KUYRUK["thread"] and _KUYRUK["thread"].is_alive())}
+
+
+@app.post("/api/kuyruk")
+def kuyruk_baslat(g: dict = Body(...)):
+    mevcut = buyume.kuyruk_oku()
+    if mevcut["durum"] == "calisiyor" and any(o["durum"] in ("bekliyor", "calisiyor") for o in mevcut["ogeler"]):
+        raise HTTPException(409, "Bir toplu üretim zaten sürüyor. Bitmesini bekle ya da iptal et.")
+    konular = buyume.konulari_ayikla(g.get("konular"))
+    fmt = g.get("format") or {}
+    try:
+        KurguIstegi(konu="deneme", **(fmt.get("kurgu") or {}))  # biçimi baştan doğrula
+        k = buyume.kuyruk_olustur(konular, fmt)
+    except (ValueError, TypeError) as err:
+        raise HTTPException(400, str(err)[:300])
+    buyume.kuyruk_yaz(k)
+    kuyruk_isci_baslat()
+    return k
+
+
+@app.post("/api/kuyruk/iptal")
+def kuyruk_iptal():
+    k = buyume.kuyruk_oku()
+    k["durum"] = "iptal"
+    for o in k["ogeler"]:
+        if o["durum"] == "bekliyor":
+            o["durum"] = "iptal"
+    buyume.kuyruk_yaz(k)
+    _KUYRUK["iptal"].set()
+    return k
+
+
+@app.post("/api/kuyruk/devam")
+def kuyruk_devam():
+    k = buyume.kuyruk_yeniden_baslangic(buyume.kuyruk_oku())
+    for o in k["ogeler"]:
+        if o["durum"] == "iptal":
+            o["durum"] = "bekliyor"
+    if not any(o["durum"] == "bekliyor" for o in k["ogeler"]):
+        raise HTTPException(400, "Kuyrukta bekleyen konu yok.")
+    k["durum"] = "calisiyor"
+    buyume.kuyruk_yaz(k)
+    kuyruk_isci_baslat()
+    return k
+
+
+@app.get("/api/kuyruk/oner")
+def kuyruk_oner(konu: str = ""):
+    return {"konular": buyume.aynisindan_konular(_metin(konu, 80))}
+
+
+@app.post("/api/shorts-yukle")
+def shorts_yukle(dosya_: UploadFile = File(..., alias="dosya")):
+    if os.path.splitext(dosya_.filename or "")[1].lower() not in (".mp4", ".mov", ".mkv", ".webm"):
+        raise HTTPException(400, "Bir video dosyası seç (MP4, MOV, MKV, WEBM).")
+    os.makedirs(YUKLENEN, exist_ok=True)
+    yol = os.path.join(YUKLENEN, "uzun_" + uuid.uuid4().hex + os.path.splitext(dosya_.filename)[1].lower())
+    try:
+        toplam = 0
+        with open(yol, "xb") as f:
+            while parca := dosya_.file.read(4 * 1024 * 1024):
+                toplam += len(parca)
+                if toplam > 4 * 1024 ** 3:
+                    raise HTTPException(413, "Video en fazla 4 GB olabilir.")
+                f.write(parca)
+        bilgi = video_bilgisi(yol)
+        if not bilgi["video_var"] or not bilgi["sure_sn"]:
+            raise HTTPException(400, "Bu dosyada oynatılabilir bir video bulunamadı.")
+    except Exception:
+        if os.path.isfile(yol):
+            os.remove(yol)
+        raise
+    return {"yol": yol, "url": url(yol), "sure_sn": bilgi["sure_sn"]}
+
+
+@app.post("/api/shorts")
+def shorts_baslat(g: dict = Body(...)):
+    """Uzun video → transkript → en iyi 30-60 sn anlar → merkezden 9:16 + altyazı."""
+    yol = os.path.realpath(_metin(g.get("yol"), 400))
+    if not (os.path.isfile(yol) and _icinde(yol, YUKLENEN)):
+        raise HTTPException(400, "Önce uzun videoyu yükle.")
+    adet = max(1, min(3, int(g.get("adet") or 1)))
+    saglayici = g.get("saglayici")
+
+    def fn(log):
+        from uretim.montaj import ass_yaz
+        klasor = os.path.join(CIKTI, "shorts", time.strftime("%Y%m%d_%H%M%S_") + uuid.uuid4().hex[:6])
+        os.makedirs(klasor, exist_ok=True)
+        log.guncelle(proje_klasor=klasor, asama="transkript", asama_aciklama="Konuşma yazıya dökülüyor…")
+        tj = os.path.join(klasor, "transkript.json")
+        alt_surec_calistir([TTS_PY, os.path.join(KOK, "uretim", "shorts.py"), yol, tj], log_cb=log, iptal=P._IPTAL)
+        with open(tj, encoding="utf-8") as f:
+            kelimeler = [tuple(k) for k in json.load(f)]
+        cumleler = buyume.cumlelere_bol(kelimeler)
+        if not cumleler:
+            raise RuntimeError("Videoda anlaşılır konuşma bulunamadı.")
+        log.guncelle(asama="secim", asama_aciklama="En iyi anlar seçiliyor…")
+        anlar, kaynak = None, "kural"
+        llm = _llm_hazir(saglayici)
+        if llm:
+            try:
+                ham = kurgu.llm_cagir(llm[0], buyume.shorts_istemi(cumleler, adet), buyume.SHORTS_SEMA, model=llm[1])
+                anlar = [a for a in (ham.get("anlar") or []) if 15 <= float(a["bit"]) - float(a["bas"]) <= 75][:adet]
+                kaynak = llm[0] if anlar else "kural"
+            except Exception as err:
+                log(f"{llm[0]} yanıt vermedi, kural seçimine dönülüyor: {str(err)[:100]}")
+        anlar = anlar or buyume.en_iyi_anlar(cumleler, adet)
+        videolar = []
+        for n, an in enumerate(anlar, 1):
+            bas, bit = float(an["bas"]), float(an["bit"])
+            log.guncelle(asama="kirpma", asama_aciklama=f"{n}/{len(anlar)}. Short kırpılıyor (9:16)…")
+            ass = os.path.join(klasor, f"short_{n}.ass")
+            ass_yaz([(w, b - bas, e - bas) for w, b, e in kelimeler if bas <= b < bit], ass)
+            hedef = os.path.join(klasor, f"short_{n}.mp4")
+            alt_surec_calistir(buyume.kirp_komutu(ffmpeg_yolu(), yol, bas, bit, os.path.basename(ass), hedef),
+                               log_cb=log, iptal=P._IPTAL, cwd=klasor)
+            videolar.append({"video": url(hedef), "bas": round(bas, 1), "bit": round(bit, 1),
+                             "neden": an.get("neden") or f"Puan {an.get('puan', 0)}: soru/sayı/ünlem yoğunluğu"})
+        return {"videolar": videolar, "klasor": klasor, "kaynak": kaynak, "yuz_takibi": False}
+
+    return is_baslat("shorts", fn, kilit=True)
+
+
 if __name__ == "__main__":
     import argparse
     import sys
@@ -2514,6 +2803,9 @@ if __name__ == "__main__":
             print("İşlem iptal edildi. Farklı portta ikinci panel açılmadı.", flush=True)
             sys.exit(1)
 
+    if buyume.kuyruk_oku().get("durum") == "calisiyor":  # yarıda kalan toplu üretim kaldığı yerden sürer
+        buyume.kuyruk_yaz(buyume.kuyruk_yeniden_baslangic(buyume.kuyruk_oku()))
+        kuyruk_isci_baslat()
     if args.ac:
         threading.Timer(2.5, lambda: webbrowser.open(f"http://127.0.0.1:{args.port}")).start()
     uvicorn.run(app, host="127.0.0.1", port=args.port)
