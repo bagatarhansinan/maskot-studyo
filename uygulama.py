@@ -48,7 +48,12 @@ from uretim.anlatim import (
     yerlesim_denetle,
 )
 from uretim.bulut_motor import bulut_motor_mu, tahmini_maliyet_usd
-from uretim.donanim import donanim_tespit
+from uretim.donanim import donanim_tespit, profil_onerisi
+
+try:  # isteğe bağlı: silinen projeler Geri Dönüşüm Kutusu'na gider
+    from send2trash import send2trash
+except ImportError:
+    send2trash = None
 from uretim.ek_motor import (
     BLENDER_SECENEKLERI,
     GORSEL_MOTOR_BILGI,
@@ -1067,6 +1072,7 @@ def sunucu_kapat():
 def bilgi():
     with open(P.ANLATIM_ORNEK, encoding="utf-8") as f:
         ornek = json.load(f)
+    md, don, llm = motor_durumlari(), donanim_tespit(), kurgu.saglayici_durumlari()
     return {
         "surum": SUNUCU_SURUM,
         "maskotlar": maskotlar(),
@@ -1087,13 +1093,15 @@ def bilgi():
         "mesgul": P._GPU_KILIDI.locked(),
         "aktif_is": _aktif_is_id(),
         "motorlar": list(MOTOR_BILGI.keys()),
-        "motor_durumlari": motor_durumlari(),
+        "motor_durumlari": md,
         "gorsel_motor_durumlari": gorsel_motor_durumlari(),
-        "donanim": donanim_tespit(),
+        "donanim": don,
         "blender_secenekleri": BLENDER_SECENEKLERI,
-        "kurgu_saglayicilari": {ad: bool(kurgu.anahtar_oku(anahtar)) for ad, anahtar in kurgu.SAGLAYICILAR.items()},
-        "llm_saglayicilari": kurgu.saglayici_durumlari(),
+        "llm_saglayicilari": llm,
         "studyo_ayar": ayarlar.studyo_ayar_oku(),
+        "profil_onerileri": {pr: profil_onerisi(pr, don.get("vram_gb", 0), llm, md)
+                             for pr in ("Yerel", "Bulut", "Karma")},
+        "cop_kutusu": send2trash is not None,
     }
 
 
@@ -1417,6 +1425,9 @@ def kurgu_tasarla(g: KurguIstegi, x_kurgu_anahtari: str = Header(default="")):
             saglayici, llm_model = "Sablon", None
             yedek_notu = ("Yapay zekâ anahtarı olmadığı için hazır şablonla bir iskelet kuruldu. "
                           "Metinleri kendi bilgilerinle düzenle ya da Ayarlar'dan ücretsiz bir anahtar ekle.")
+    elif g.saglayici == "Ollama" and not g.llm_base_url and not kurgu.ollama_modeli():
+        saglayici, llm_model = "Sablon", None
+        yedek_notu = "Ollama çalışmadığı için hazır şablonla bir iskelet kuruldu. Metinleri kendi bilgilerinle düzenle."
     try:
         taslak = kurgu.kurgu_uret(
             konu, pozlar, g.sahne_sayisi, saglayici,
@@ -1838,6 +1849,15 @@ def ayarlar_baglanti_test(g: dict = Body(...)):
     return kurgu.baglanti_test_et(saglayici, api_anahtari=anahtar, model=model, base_url=base_url)
 
 
+def _proje_kapagi(veri: dict, klasor: str) -> str | None:
+    """Videosu olmayan proje için var olan ilk kare görselinin adresi (yalnız proje ya da cikti/ içinden)."""
+    for s in veri.get("sahneler") or []:
+        yol = s.get("ilk_kare_dosya") if isinstance(s, dict) else None
+        if isinstance(yol, str) and os.path.isfile(yol) and (_icinde(yol, klasor) or _icinde(yol, CIKTI)):
+            return url(yol)
+    return None
+
+
 @app.get("/api/projeler")
 def projeler_listele():
     """cikti/ altındaki tüm kaydedilmiş projeleri (bitmiş veya yarım) listeler."""
@@ -1872,6 +1892,9 @@ def projeler_listele():
             "sahne_sayisi": len(veri.get("sahneler") or []),
             "video_var": video_var,
             "video": url(video_yol) if video_var else None,
+            "kapak": None if video_var else _proje_kapagi(veri, giris.path),
+            "altyazi": url(srt) if video_var and os.path.isfile(srt := os.path.join(giris.path, "altyazi.srt")) else None,
+            "youtube": youtube_paketi_olustur(veri) if video_var else None,
             "tarih": time.strftime("%d.%m.%Y %H:%M", time.localtime(os.path.getmtime(senaryo_yol))),
         })
         if len(sonuc) >= 40:
@@ -1932,8 +1955,11 @@ def proje_sil(klasor_adi: str):
     aktif = _aktif_is_id()
     if aktif and ISLER.get(aktif, {}).get("proje_klasor") == tam:
         raise HTTPException(409, "Şu an üretilen proje silinemez.")
+    if send2trash is not None:
+        send2trash(tam)  # geri alınabilir: Geri Dönüşüm Kutusu
+        return {"tamam": True, "ad": klasor_adi, "cop_kutusu": True}
     shutil.rmtree(tam)
-    return {"tamam": True, "ad": klasor_adi}
+    return {"tamam": True, "ad": klasor_adi, "cop_kutusu": False}
 
 
 @app.post("/api/ses-kaydet")

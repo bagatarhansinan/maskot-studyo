@@ -104,12 +104,6 @@ LLM_SAGLAYICILAR = {
     },
 }
 
-# Geriye dönük uyumluluk (mevcut testler ve arayüz)
-SAGLAYICILAR = {
-    ad: (bilgi["anahtar"] or "")
-    for ad, bilgi in LLM_SAGLAYICILAR.items()
-    if bilgi.get("anahtar")
-}
 
 # Özel adlar / teknik terimler: bağlam denetiminde asla dönüştürülmez
 _KORUNAN_ADLAR = frozenset((
@@ -586,6 +580,16 @@ def _openai_uyumlu(saglayici, istek, sema_, api_anahtari=None, model=None, base_
     raise RuntimeError(son_hata or f"{saglayici} geçerli JSON yanıtı döndürmedi.")
 
 
+def llm_cagir(saglayici, istek, sema_, api_anahtari=None, model=None, base_url=None, sistem=None):
+    """Tek LLM giriş noktası: Gemini / Claude / OpenAI-uyumlu dallanması yalnız burada."""
+    tur = LLM_SAGLAYICILAR[saglayici]["tur"]
+    if tur == "gemini":
+        return _gemini(istek, sema_, api_anahtari, model=model, sistem=sistem)
+    if tur == "claude":
+        return _claude(istek, sema_, api_anahtari, model=model, sistem=sistem)
+    return _openai_uyumlu(saglayici, istek, sema_, api_anahtari=api_anahtari, model=model, base_url=base_url, sistem=sistem)
+
+
 def saglayici_durumlari():
     """Arayüz için tüm LLM sağlayıcılarının hazırlık ve varsayılan model özetini döndürür."""
     sonuc = {}
@@ -606,6 +610,8 @@ def saglayici_durumlari():
             "varsayilan_model": bilgi["varsayilan_model"],
             "yerel": bool(bilgi.get("yerel")),
             "anahtar_gerekli": bool(bilgi.get("anahtar_gerekli")),
+            "anahtar": bilgi.get("anahtar") or "",  # yalnız ortam değişkeninin adı, değeri değil
+            "url_env": bilgi.get("url_env") or "",
             "base_url": u,
         }
     return sonuc
@@ -879,15 +885,8 @@ def kurgu_uret(
         return _anlatim_noktala(duzelt(sablon_kurgu(konu, pozlar, hedef_sure_sn, sinematik), list(pozlar)))
     if saglayici not in LLM_SAGLAYICILAR:
         raise ValueError(f"Desteklenmeyen yapay zekâ sağlayıcısı: {saglayici}")
-    tur = LLM_SAGLAYICILAR[saglayici]["tur"]
-    if tur == "gemini":
-        saglayici_fn = lambda pr, sm, key: _gemini(pr, sm, key, model=model)
-    elif tur == "claude":
-        saglayici_fn = lambda pr, sm, key: _claude(pr, sm, key, model=model)
-    else:
-        saglayici_fn = lambda pr, sm, key: _openai_uyumlu(
-            saglayici, pr, sm, api_anahtari=key, model=model, base_url=base_url,
-        )
+    def saglayici_fn(pr, sm, key):
+        return llm_cagir(saglayici, pr, sm, api_anahtari=key, model=model, base_url=base_url)
     sema_ = sema(pozlar, sinematik, motor=motor)
     taslak = duzelt(saglayici_fn(istek, sema_, api_anahtari), list(pozlar))
 
@@ -1155,15 +1154,7 @@ def prompt_optimize_et(
             "aciklama": {"type": "string"},
         },
     }
-    llm_tur = LLM_SAGLAYICILAR[saglayici]["tur"]
-    if llm_tur == "gemini":
-        ham_sonuc = _gemini(istek, sema_, api_anahtari, model=model, sistem=_PROMPT_OPT_SISTEM)
-    elif llm_tur == "claude":
-        ham_sonuc = _claude(istek, sema_, api_anahtari, model=model, sistem=_PROMPT_OPT_SISTEM)
-    else:
-        ham_sonuc = _openai_uyumlu(
-            saglayici, istek, sema_, api_anahtari=api_anahtari, model=model, base_url=base_url, sistem=_PROMPT_OPT_SISTEM,
-        )
+    ham_sonuc = llm_cagir(saglayici, istek, sema_, api_anahtari=api_anahtari, model=model, base_url=base_url, sistem=_PROMPT_OPT_SISTEM)
 
     ilk_kare = str(ham_sonuc.get("ilk_kare") or "").strip()[:500]
     hareket = str(ham_sonuc.get("hareket") or "").strip()[:400]
@@ -1428,13 +1419,7 @@ def blender_prompt_coz(
         f"Kullanıcı isteği / düzeltme prompt'u:\n{ham}"
     )
     try:
-        llm_tur = sag_bilgi["tur"]
-        if llm_tur == "gemini":
-            yanit = _gemini(istek, sema_, api_anahtari, model=model, sistem=sistem)
-        elif llm_tur == "claude":
-            yanit = _claude(istek, sema_, api_anahtari, model=model, sistem=sistem)
-        else:
-            yanit = _openai_uyumlu(saglayici, istek, sema_, api_anahtari=api_anahtari, model=model, base_url=base_url, sistem=sistem)
+        yanit = llm_cagir(saglayici, istek, sema_, api_anahtari=api_anahtari, model=model, base_url=base_url, sistem=sistem)
         ayar = blender_ayar_temizle(yanit, baz)
         ozet = str(yanit.get("ozet") or "Blender sahne ayarları güncellendi.").strip()[:260]
         return {"ayar": ayar, "ozet": ozet, "kaynak": saglayici}

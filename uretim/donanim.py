@@ -220,3 +220,18 @@ def fp8_agirlik_sikistir(model, min_eleman: int = 262144):
 
     _donustur(model)
     return sayac
+
+
+def profil_onerisi(profil: str, vram_gb: float, saglayicilar: dict, motorlar: dict | None = None) -> dict:
+    """İlk kurulum profili (Yerel / Bulut / Karma) → varsayılan üretim türü, video motoru ve yapay zekâ sağlayıcısı."""
+    yerel_motor = "wan" if (vram_gb or 0) >= 7 else "blender"
+    yerel_mod = "karma" if yerel_motor == "wan" else "maskot"
+    bulut_llm = next((ad for ad, s in (saglayicilar or {}).items()
+                      if s.get("hazir") and s.get("anahtar_gerekli") and not s.get("yerel")), None)
+    bulut_motor = next((k for k, m in (motorlar or {}).items() if m.get("bulut") and m.get("uretime_hazir")), None)
+    if profil == "Yerel":
+        return {"mod": yerel_mod, "motor": yerel_motor, "saglayici": "Ollama"}
+    if profil == "Bulut":
+        return {"mod": "karma" if bulut_motor else yerel_mod, "motor": bulut_motor or yerel_motor,
+                "saglayici": bulut_llm or "Gemini"}
+    return {"mod": yerel_mod, "motor": yerel_motor, "saglayici": bulut_llm or "Ollama"}

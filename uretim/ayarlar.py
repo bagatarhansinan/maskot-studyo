@@ -29,7 +29,6 @@ GIZLI_ANAHTARLAR = (
     "KLING_ACCESS_KEY",
     "KLING_SECRET_KEY",
     "VEO_API_KEY",
-    "WAVESPEED_API_KEY",
     "HF_TOKEN",
 )
 
@@ -48,14 +47,10 @@ ACIK_ENV_ANAHTARLARI = (
     "OLLAMA_BASE_URL",
     "LMSTUDIO_BASE_URL",
     "CUSTOM_LLM_BASE_URL",
-    "LLM_VARSAYILAN_SAGLAYICI",
-    "LLM_VARSAYILAN_MODEL",
     "HF_HOME",
 )
 
 VARSAYILAN_STUDYO_AYAR = {
-    "llm_saglayici": "Gemini",
-    "llm_model": "",
     "marka_yazi": "",
     "en_boy": "9:16",
     "altyazi_stil": "kutu",

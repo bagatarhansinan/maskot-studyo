@@ -490,6 +490,7 @@ dialog.studyo-modal::backdrop { background:rgba(10,14,24,.55); backdrop-filter:b
 :root[data-arayuz-tema="dark"] .uretim-turleri button[aria-pressed=true],
 :root[data-arayuz-tema="dark"] .motor-kart[aria-pressed=true] {
   background: linear-gradient(180deg, rgba(20, 184, 166, .20), rgba(20, 184, 166, .10));
+  border-color: var(--ana);
 }
 :root[data-arayuz-tema="dark"] .uyari { color: #FDE68A; border-color: rgba(240, 169, 43, .42); }
 :root[data-arayuz-tema="dark"] .vurgu-ipucu code { color: #FDE68A; }
@@ -560,3 +561,43 @@ dialog.rehber::backdrop { background: rgba(15, 23, 42, .62); backdrop-filter: bl
 :root[data-arayuz-tema="dark"] .bildirim.hata,
 :root[data-arayuz-tema="dark"] .asamalar li.hata::before { color: #0F172A; }
 :root[data-arayuz-tema="dark"] .dugme.tehlike:hover { background: rgba(220, 60, 50, .3); }
+
+/* ── Faz 1: üst menü, hızlı yol, ayar sekmeleri, Projelerim, ilk kurulum ─────────────────────── */
+.ana-menu { display: flex; align-items: center; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+.ana-menu > .yazi-dugme, .menu-kap > .yazi-dugme { min-height: 44px; padding: 0 12px; border-radius: 10px; }
+.ana-menu [aria-current="page"] { color: #fff; background: rgba(255,255,255,.1); }
+.menu-kap { position: relative; }
+.acilir-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; min-width: 220px; display: grid; padding: 6px;
+  background: var(--yuzey); color: var(--murekkep); border: 1px solid var(--cizgi); border-radius: 12px; box-shadow: var(--golge-hover); }
+.acilir-menu button { min-height: 44px; padding: 0 12px; text-align: left; border: 0; border-radius: 8px; background: none; cursor: pointer; font-weight: 600; }
+.acilir-menu button:hover, .acilir-menu button:focus-visible { background: var(--ana-acik); }
+.hizli-yol .kutu { display: grid; gap: 10px; }
+.buyuk-girdi { font-size: 1.25rem; padding: 14px 16px; border-radius: 14px; border: 2px solid var(--cizgi-koyu); background: var(--yuzey); width: 100%; }
+.buyuk-girdi:focus { border-color: var(--ana); }
+.hizli-alt-baslik { margin-top: 6px; }
+.hizli-turler { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
+.hizli-eylem { gap: 12px; flex-wrap: wrap; }
+.sekmeler { display: flex; gap: 4px; padding: 8px 20px 0; border-bottom: 1px solid var(--cizgi); overflow-x: auto; }
+.sekmeler [role="tab"] { min-height: 44px; padding: 0 14px; border: 0; border-bottom: 3px solid transparent; background: none; cursor: pointer;
+  color: var(--soluk); font-weight: 700; white-space: nowrap; }
+.sekmeler [role="tab"][aria-selected="true"] { color: var(--murekkep); border-bottom-color: var(--ana); }
+.proje-izgara { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); }
+.proje-kart { display: grid; gap: 6px; align-content: start; padding: 10px; border: 1px solid var(--cizgi); border-radius: 14px; background: var(--yuzey-2); }
+.proje-kart small { color: var(--soluk); }
+.proje-kapak { aspect-ratio: 16 / 10; border-radius: 10px; overflow: hidden; background: var(--cizgi); display: grid; place-items: center; }
+.proje-kapak video, .proje-kapak img { width: 100%; height: 100%; object-fit: cover; }
+.proje-kapak-bos { font-size: 2rem; }
+.proje-eylem { display: flex; flex-wrap: wrap; gap: 6px; }
+.proje-eylem .dugme { min-height: 44px; }
+dialog.kurulum .rehber-kart { max-width: 680px; max-height: calc(100vh - 32px); overflow-y: auto; }
+.kurulum-profil { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); }
+.kurulum-profil legend { font: 800 .98rem var(--baslik); margin-bottom: 8px; }
+.profil-kart { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 2px solid var(--cizgi); border-radius: 14px; cursor: pointer; }
+.profil-kart:has(input:checked) { border-color: var(--ana); background: var(--ana-acik); }
+.profil-kart span { display: grid; gap: 2px; }
+.profil-kart small { color: var(--soluk); }
+@media (max-width: 900px) { .ana-menu { margin-left: 0; } }
+.maskot-anahtar { min-height: 44px; padding: 8px 12px; margin: 8px 0; border: 1.5px solid var(--cizgi); border-radius: 11px; background: var(--yuzey-2); font-weight: 600; }
+.ayar-bolum[role="tabpanel"] { display: grid; gap: 12px; align-content: start; min-height: 46vh; }
+.ayar-bolum[role="tabpanel"] h3 { margin: 6px 0 0; }
+.ayar-bolum[role="tabpanel"][hidden] { display: none !important; }
